@@ -180,7 +180,11 @@ export default function App() {
           {screen === 'credit' && <Credit db={db} setDb={setDb} m={m} flash={flash} record={record} />}
           {screen === 'reports' && (user.role === 'owner'
             ? <Reports db={db} m={m} currency={currency} summary={summary} pending={pending} onSync={syncNow} />
-            : <div className="panel"><h2>Owner only</h2><p className="muted">Reports are locked for cashier accounts. Ask the owner to log in.</p></div>)}
+            : <div><PageHead title="Reports" sub="Owner only." /><section className="dash-card locked-card">
+                <span className="locked-icon">{I.lock}</span>
+                <h2>Reports are locked for cashier accounts</h2>
+                <p className="muted">Revenue and profit stay with the owner. Ask the owner to log in with their PIN.</p>
+              </section></div>)}
           {screen === 'shift' && <ShiftScreen db={db} setDb={setDb} user={user} m={m} flash={flash} record={record} />}
           <footer className="foot">
             <span>Selos · offline-first · desktop + mobile · Nigeria &amp; international</span>
@@ -324,6 +328,15 @@ function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, 
   );
 }
 
+function PageHead({ title, sub, children }: { title: string; sub: string; children?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <div><h1>{title}</h1><p>{sub}</p></div>
+      {children && <div className="page-head-actions">{children}</div>}
+    </div>
+  );
+}
+
 function Login({ onLogin }: { onLogin: (s: Staff) => void }) {
   const [pin, setPin] = useState(''); const [err, setErr] = useState('');
   const tryPin = (p: string) => {
@@ -332,21 +345,42 @@ function Login({ onLogin }: { onLogin: (s: Staff) => void }) {
   };
   return (
     <div className="login">
-      <div className="login-card">
-        <div className="brand login-brand"><span className="brand-mark">S</span><span className="brand-name">selos</span></div>
-        <p className="login-sub">The operating system for selling.<br />Network down? NEPA take light? You still sell.</p>
-        <div className="pin-dots" aria-label="PIN entry">{pin ? '●'.repeat(pin.length) : 'Enter staff PIN'}</div>
-        <div className="pin-pad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '✓'].map((k) => (
-            <button key={k} onClick={() => {
-              if (k === 'C') setPin('');
-              else if (k === '✓') tryPin(pin);
-              else if (pin.length < 4) { const p = pin + k; setPin(p); if (p.length === 4) tryPin(p); }
-            }}>{k}</button>
-          ))}
-        </div>
-        {err && <div className="err">{err}</div>}
-        <small className="muted">Demo PINs — Owner <b>1234</b> · Adaeze <b>1111</b> · Tunde <b>2222</b></small>
+      <div className="login-shell">
+        <section className="login-brand-panel">
+          <div className="brand"><span className="brand-mark amber">S</span><span className="brand-name">selos</span></div>
+          <div className="login-pitch">
+            <h1>The operating system for selling.</h1>
+            <p>Network down? NEPA take light? You still sell. Offline-first till, stock, credit book and reports — on desktop and mobile.</p>
+          </div>
+          <div className="login-stats">
+            <div><b>Offline-first</b><span>Sales never wait</span></div>
+            <div><b>NG · UK · US</b><span>Currency &amp; tax built in</span></div>
+            <div><b>Every naira</b><span>Shift reconciliation</span></div>
+          </div>
+        </section>
+        <section className="login-card">
+          <h2>Welcome back</h2>
+          <p className="login-sub">Enter your staff PIN to open the till.</p>
+          <div className="pin-dots" aria-label="PIN entry">
+            {[0, 1, 2, 3].map((i) => <span key={i} className={pin.length > i ? 'pin-dot filled' : 'pin-dot'} />)}
+          </div>
+          <div className="pin-pad">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '✓'].map((k) => (
+              <button key={k} aria-label={k === 'C' ? 'Clear PIN' : k === '✓' ? 'Confirm PIN' : `PIN digit ${k}`} onClick={() => {
+                if (k === 'C') setPin('');
+                else if (k === '✓') tryPin(pin);
+                else if (pin.length < 4) { const p = pin + k; setPin(p); if (p.length === 4) tryPin(p); }
+              }}>{k}</button>
+            ))}
+          </div>
+          {err && <div className="err" role="alert">{err}</div>}
+          <div className="demo-pins">
+            <span>Demo PINs</span>
+            <span>Owner <b className="num">1234</b></span>
+            <span>Adaeze <b className="num">1111</b></span>
+            <span>Tunde <b className="num">2222</b></span>
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -610,14 +644,15 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
       )}
       {approval && (
         <div className="modal">
-          <div className="dialog">
-            <div className="inline-icon big-icon">{I.lock}</div>
+          <div className="dialog" role="dialog" aria-label="Manager approval">
+            <span className="locked-icon">{I.lock}</span>
             <h2>Manager approval</h2>
             <p className="muted">{approval.label}. A manager (owner) PIN is required — this is recorded against the sale.</p>
             <input autoFocus type="password" inputMode="numeric" placeholder="Manager PIN" value={managerPin}
+              className="manager-pin" aria-label="Manager PIN"
               onChange={(e) => setManagerPin(e.target.value)} />
             <div className="row">
-              <button className="primary" onClick={() => {
+              <button className="amber-btn" onClick={() => {
                 if (managerPinOk(STAFF, managerPin)) { const a = approval.action; setApproval(null); a(); }
                 else flash('Wrong manager PIN');
               }}>Approve</button>
@@ -637,18 +672,28 @@ function Receipt({ sale, m, currency, onClose }: { sale: Sale; m: (n: number) =>
   const text = thermalReceiptText(sale, { shop: SHOP, widthMm: width, currency });
   return (
     <div className="modal" onClick={onClose}>
-      <div className="receipt-wrap" onClick={(e) => e.stopPropagation()}>
-        <div className={`thermal w${width}`} id="thermal-receipt"><pre>{text}</pre></div>
-        <div className="receipt-tools">
+      <div className="receipt-modal" role="dialog" aria-label="Receipt" onClick={(e) => e.stopPropagation()}>
+        <div className="receipt-side">
+          <span className="eyebrow">Sale complete</span>
+          <h2>Receipt</h2>
+          <div className="receipt-total"><span>Total paid</span><b className="num">{m(sale.total)}</b></div>
+          <div className="receipt-meta">
+            <div><span>Change</span><b className="num">{m(changeDue(sale.payments, sale.total))}</b></div>
+            <div><span>Payment</span><b>{sale.payments.map((p) => p.method).join(' + ')}</b></div>
+            <div><span>Cashier</span><b>{sale.cashier}</b></div>
+          </div>
           <div className="seg" role="group" aria-label="Receipt width">
             {([58, 80] as const).map((w) => <button key={w} className={width === w ? 'active' : ''} onClick={() => setWidth(w)}>{w}mm</button>)}
           </div>
-          <button className="primary" onClick={() => window.print()}>Print thermal</button>
-          <a className="button-link" target="_blank" rel="noreferrer"
-            href={whatsappLink('', `Receipt from ${SHOP}\n${text}`)}>WhatsApp receipt</a>
-          <button onClick={onClose}>New sale</button>
+          <div className="receipt-actions">
+            <button className="amber-btn" onClick={() => window.print()}>Print thermal</button>
+            <a className="button-link" target="_blank" rel="noreferrer"
+              href={whatsappLink('', `Receipt from ${SHOP}\n${text}`)}>WhatsApp receipt</a>
+            <button className="ink-btn" onClick={onClose}>New sale</button>
+          </div>
+          <p className="muted small">Fixed-width ESC/POS-ready layout for {width}mm thermal printers.</p>
         </div>
-        <p className="muted small">Fixed-width ESC/POS-ready layout. Total {m(sale.total)} · change {m(changeDue(sale.payments, sale.total))}.</p>
+        <div className={`thermal w${width}`} id="thermal-receipt"><pre>{text}</pre></div>
       </div>
     </div>
   );
@@ -657,7 +702,10 @@ function Receipt({ sale, m, currency, onClose }: { sale: Sale; m: (n: number) =>
 function Inventory({ db, setDb, m, user, flash, record }: { db: DB; setDb: (f: (d: DB) => DB) => void; m: (n: number) => string; user: Staff; flash: (t: string) => void; record: RecordFn }) {
   const blank: Product = { id: '', name: '', barcode: '', category: 'Food', price: 0, cost: 0, stock: 0, reorderAt: 10, cartonSize: 1, cartonPrice: 0, expiry: new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10), emoji: '' };
   const [form, setForm] = useState<Product>(blank);
+  const [query, setQuery] = useState('');
   const low = lowStock(db.products); const exp = expiringSoon(db.products);
+  const stockValue = db.products.reduce((a, p) => a + p.cost * (p.weighed ? (p.stockKg ?? 0) : p.stock), 0);
+  const visible = db.products.filter((p) => p.name.toLowerCase().includes(query.toLowerCase()) || p.barcode.includes(query) || p.category.toLowerCase().includes(query.toLowerCase()));
   const save = () => {
     if (!form.name || form.price <= 0) { flash('Name and selling price required'); return; }
     const saved = form.id ? form : { ...form, id: uid(), barcode: form.barcode || '6156' + Math.floor(1e8 + Math.random() * 9e8) };
@@ -665,47 +713,78 @@ function Inventory({ db, setDb, m, user, flash, record }: { db: DB; setDb: (f: (
     record('product', form.id ? 'update' : 'create', saved.id, saved);
     setForm(blank); flash('Product saved');
   };
+  const expiryLabel = (iso: string) => new Date(iso + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
     <div>
-      <div className="alerts">
-        <div className="alert warn"><b>Low stock</b> — {low.length ? low.map((p) => `${p.name} (${p.stock})`).join(' · ') : 'none'}</div>
-        <div className="alert danger"><b>Expiring within 30 days</b> — {exp.length ? exp.map((p) => `${p.name} (${p.expiry})`).join(' · ') : 'none'}. Sell earliest-expiry first (FEFO).</div>
+      <PageHead title="Stock" sub="Know what you have, what is running low, and what expires first.">
+        <span className="head-chip"><b className="num">{db.products.length}</b> products</span>
+        <span className="head-chip amber"><b className="num">{low.length + exp.length}</b> alerts</span>
+      </PageHead>
+      <div className="stat-grid">
+        <section className="dash-card stat-card"><span>Stock value at cost</span><b className="num">{m(stockValue)}</b><small>Money sitting on your shelves</small></section>
+        <section className="dash-card stat-card"><span>Low stock</span><b className="num">{low.length}</b><small>{low.length ? low.slice(0, 2).map((p) => p.name).join(' · ') : 'Everything is stocked'}</small></section>
+        <section className="dash-card feature-card stat-card"><span>Expiring within 30 days</span><b className="num">{exp.length}</b><small>Sell earliest-expiry first (FEFO)</small></section>
       </div>
-      <div className="split">
-        <div className="table-wrap"><table>
-          <thead><tr><th>Product</th><th>Price</th><th>Carton</th><th>Stock</th><th>Expiry</th>{user.role === 'owner' && <th>Margin</th>}<th></th></tr></thead>
-          <tbody>
-            {db.products.map((p) => (
-              <tr key={p.id} className={(p.weighed ? (p.stockKg ?? 0) <= p.reorderAt : p.stock <= p.reorderAt) ? 'row-low' : ''}>
-                <td><span className="mini-mono" style={{ background: CAT_COLOURS[p.category] ?? '#14532D' }}>{monogram(p.name)}</span> {p.name}
-                  <br /><small className="muted num">{p.barcode} · {p.category}{p.weighed ? ' · weighed' : ''}</small></td>
-                <td className="num">{m(p.weighed ? (p.pricePerKg ?? p.price) : p.price)}{p.weighed ? '/kg' : ''}</td>
-                <td className="num">{!p.weighed && p.cartonSize > 1 ? `${p.cartonSize} · ${m(p.cartonPrice)}` : '—'}</td>
-                <td className="num">{p.weighed ? `${p.stockKg ?? 0} kg` : p.stock}</td>
-                <td className="num">{p.expiry}</td>
-                {user.role === 'owner' && <td className="num">{Math.round(((p.price - p.cost) / p.price) * 100)}%</td>}
-                <td><button onClick={() => setForm(p)}>Edit</button>{' '}
-                  {user.role === 'owner' && <button onClick={() => { setDb((d) => ({ ...d, products: d.products.filter((x) => x.id !== p.id) })); record('product', 'delete', p.id, { id: p.id }); flash('Deleted'); }}>Delete</button>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
-        <form className="panel" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <h2>{form.id ? 'Edit product' : 'Add product'}</h2>
-          {([['name', 'Name', 'text'], ['barcode', 'Barcode (blank = auto)', 'text'], ['category', 'Category', 'text'],
-            ['price', 'Selling price / piece (or /kg if weighed)', 'number'], ['cost', 'Cost price', 'number'], ['stock', 'Stock (pieces)', 'number'],
-            ['reorderAt', 'Low-stock alert at', 'number'], ['cartonSize', 'Pieces per carton', 'number'], ['cartonPrice', 'Carton price', 'number'],
-            ['expiry', 'Expiry date', 'date']] as [keyof Product, string, string][]).map(([k, label, type]) => (
-            <label key={k}>{label}
-              <input type={type} value={String(form[k] ?? '')} onChange={(e) => setForm({ ...form, [k]: type === 'number' ? Number(e.target.value) : e.target.value })} />
-            </label>
-          ))}
+      <div className="split wide-left">
+        <section className="dash-card list-card">
+          <div className="dash-card-head">
+            <h2>Products</h2>
+            <label className="inline-search"><span className="inline-icon">{I.search}</span>
+              <input placeholder="Search stock…" value={query} aria-label="Search stock" onChange={(e) => setQuery(e.target.value)} /></label>
+          </div>
+          <div className="product-rows">
+            {visible.map((p) => {
+              const isLow = p.weighed ? (p.stockKg ?? 0) <= p.reorderAt : p.stock <= p.reorderAt;
+              const isExp = exp.some((x) => x.id === p.id);
+              return (
+                <div key={p.id} className="product-row">
+                  <span className="mini-tile" style={{ background: CAT_TINT[p.category] ?? '#EEF0F3', color: CAT_COLOURS[p.category] ?? '#374151' }}>{monogram(p.name)}</span>
+                  <span className="product-meta">
+                    <b>{p.name}</b>
+                    <small>{p.category}{p.weighed ? ' · weighed' : ''} · <span className="num">{p.barcode}</span></small>
+                    <span className="pill-row">
+                      {isLow && <em className="pill warn">Low stock</em>}
+                      {isExp && <em className="pill danger">Expires {expiryLabel(p.expiry)}</em>}
+                      {!p.weighed && p.cartonSize > 1 && <em className="pill">Carton of {p.cartonSize} · {m(p.cartonPrice)}</em>}
+                    </span>
+                  </span>
+                  <span className="product-nums">
+                    <b className="num">{m(p.weighed ? (p.pricePerKg ?? p.price) : p.price)}{p.weighed ? <small> / kg</small> : null}</b>
+                    <small className="num">{p.weighed ? `${p.stockKg ?? 0} kg left` : `${p.stock} in stock`}{user.role === 'owner' ? ` · ${Math.round(((p.price - p.cost) / p.price) * 100)}% margin` : ''}</small>
+                    <small>Expiry {expiryLabel(p.expiry)}</small>
+                  </span>
+                  <span className="row-actions">
+                    <button onClick={() => setForm(p)}>Edit</button>
+                    {user.role === 'owner' && <button className="quiet danger-text" onClick={() => { setDb((d) => ({ ...d, products: d.products.filter((x) => x.id !== p.id) })); record('product', 'delete', p.id, { id: p.id }); flash('Deleted'); }}>Delete</button>}
+                  </span>
+                </div>
+              );
+            })}
+            {visible.length === 0 && <p className="muted pad">No products match “{query}”.</p>}
+          </div>
+        </section>
+        <form className="dash-card form-card" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <div className="dash-card-head"><h2>{form.id ? 'Edit product' : 'Add product'}</h2>{form.id && <span className="pill amber-pill">Editing</span>}</div>
+          <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Indomie Chicken 70g" /></label>
+          <div className="form-2col">
+            <label>Barcode<input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="Blank = auto" /></label>
+            <label>Category<input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></label>
+            <label>Selling price<input type="number" value={form.price || ''} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} placeholder="Per piece or per kg" /></label>
+            <label>Cost price<input type="number" value={form.cost || ''} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })} /></label>
+            <label>Stock (pieces)<input type="number" value={form.stock || ''} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} /></label>
+            <label>Low-stock alert at<input type="number" value={form.reorderAt || ''} onChange={(e) => setForm({ ...form, reorderAt: Number(e.target.value) })} /></label>
+            <label>Pieces per carton<input type="number" value={form.cartonSize || ''} onChange={(e) => setForm({ ...form, cartonSize: Number(e.target.value) })} /></label>
+            <label>Carton price<input type="number" value={form.cartonPrice || ''} onChange={(e) => setForm({ ...form, cartonPrice: Number(e.target.value) })} /></label>
+          </div>
+          <label>Expiry date<input type="date" value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })} /></label>
           <label className="check"><input type="checkbox" checked={!!form.weighed}
             onChange={(e) => setForm({ ...form, weighed: e.target.checked, pricePerKg: form.price, stockKg: form.stockKg ?? 0 })} /> Sold by weight (kg)</label>
           {form.weighed && <label>Stock (kg)<input type="number" step="0.1" value={form.stockKg ?? 0}
             onChange={(e) => setForm({ ...form, stockKg: Number(e.target.value), pricePerKg: form.price })} /></label>}
-          <div className="row"><button className="primary" type="submit">Save product</button>
-            {form.id && <button type="button" onClick={() => setForm(blank)}>Cancel</button>}</div>
+          <div className="row form-actions">
+            <button className="amber-btn" type="submit">Save product</button>
+            {form.id && <button type="button" onClick={() => setForm(blank)}>Cancel</button>}
+          </div>
         </form>
       </div>
     </div>
@@ -715,44 +794,68 @@ function Inventory({ db, setDb, m, user, flash, record }: { db: DB; setDb: (f: (
 function Credit({ db, setDb, m, flash, record }: { db: DB; setDb: (f: (d: DB) => DB) => void; m: (n: number) => string; flash: (t: string) => void; record: RecordFn }) {
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [limit, setLimit] = useState('20000');
   const [repay, setRepay] = useState<Record<string, string>>({});
+  const owed = db.customers.reduce((a, c) => a + c.balance, 0);
+  const withBalance = db.customers.filter((c) => c.balance > 0).length;
   return (
-    <div className="split">
-      <div className="table-wrap"><table>
-        <thead><tr><th>Customer</th><th>Owes</th><th>Limit</th><th>Repayment</th><th></th></tr></thead>
-        <tbody>
-          {db.customers.map((c) => (
-            <tr key={c.id}>
-              <td>{c.name}<br /><small className="muted num">{c.phone}</small></td>
-              <td className={c.balance > 0 ? 'owed num' : 'num'}>{m(c.balance)}</td>
-              <td className="num">{m(c.limit)}</td>
-              <td><input inputMode="numeric" placeholder="Amount" value={repay[c.id] ?? ''} onChange={(e) => setRepay({ ...repay, [c.id]: e.target.value })} />{' '}
-                <button onClick={() => {
-                  const amt = parseFloat(repay[c.id] ?? '') || 0;
-                  if (amt <= 0) return;
-                  setDb((d) => ({ ...d, customers: d.customers.map((x) => x.id === c.id ? { ...x, balance: Math.max(0, x.balance - amt) } : x) }));
-                  record('customer', 'update', c.id, { id: c.id, repayment: amt });
-                  setRepay({ ...repay, [c.id]: '' }); flash(`Repayment recorded for ${c.name}`);
-                }}>Save</button></td>
-              <td>{c.balance > 0 && c.phone && <a className="button-link small" target="_blank" rel="noreferrer"
-                href={whatsappLink(c.phone, `Hello ${c.name}, gentle reminder from ${SHOP}: your balance is ${m(c.balance)}. Thank you!`)}>WhatsApp reminder</a>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
-      <form className="panel" onSubmit={(e) => {
-        e.preventDefault(); if (!name) return;
-        const c: Customer = { id: uid(), name, phone, balance: 0, limit: Number(limit) || 0 };
-        setDb((d) => ({ ...d, customers: [...d.customers, c] }));
-        record('customer', 'create', c.id, c);
-        setName(''); setPhone(''); flash('Customer added to credit book');
-      }}>
-        <h2>Add customer</h2>
-        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
-        <label>Phone (WhatsApp)<input value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-        <label>Credit limit<input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
-        <button className="primary">Add to credit book</button>
-        <p className="muted">Total outstanding: <b className="num">{m(db.customers.reduce((a, c) => a + c.balance, 0))}</b>. Checkout enforces each limit automatically.</p>
-      </form>
+    <div>
+      <PageHead title="Credit book" sub="Who owes what, with limits enforced at the till.">
+        <span className="head-chip"><b className="num">{db.customers.length}</b> customers</span>
+      </PageHead>
+      <div className="stat-grid">
+        <section className="dash-card feature-card stat-card"><span>Total outstanding</span><b className="num">{m(owed)}</b><small>Across {withBalance} customer{withBalance === 1 ? '' : 's'} with a balance</small></section>
+        <section className="dash-card stat-card"><span>Credit limits</span><b className="num">{m(db.customers.reduce((a, c) => a + c.limit, 0))}</b><small>Checkout blocks sales past each limit</small></section>
+        <section className="dash-card dark-card stat-card dark"><div><span>Reminders</span><b>WhatsApp, one tap</b><small>Send a gentle balance reminder from any row below.</small></div></section>
+      </div>
+      <div className="split wide-left">
+        <section className="dash-card list-card">
+          <div className="dash-card-head"><h2>Customers</h2><span className="muted">Owes / limit</span></div>
+          {db.customers.map((c) => {
+            const pctUsed = c.limit ? Math.min(100, Math.round((c.balance / c.limit) * 100)) : 0;
+            return (
+              <div key={c.id} className="customer-row">
+                <span className="avatar dark">{monogram(c.name)}</span>
+                <span className="customer-meta">
+                  <b>{c.name}</b>
+                  <small className="num">{c.phone || 'No phone saved'}</small>
+                  <span className="limit-bar" aria-label={`${pctUsed}% of credit limit used`}><span style={{ width: `${pctUsed}%` }} className={pctUsed >= 80 ? 'hot' : ''} /></span>
+                </span>
+                <span className="customer-nums">
+                  <b className={c.balance > 0 ? 'num owed-big' : 'num'}>{m(c.balance)}</b>
+                  <small>of {m(c.limit)} limit</small>
+                </span>
+                <span className="repay-box">
+                  <input inputMode="numeric" placeholder="Repayment" aria-label={`Repayment from ${c.name}`}
+                    value={repay[c.id] ?? ''} onChange={(e) => setRepay({ ...repay, [c.id]: e.target.value })} />
+                  <button className="ink-btn" onClick={() => {
+                    const amt = parseFloat(repay[c.id] ?? '') || 0;
+                    if (amt <= 0) { flash('Enter a repayment amount first'); return; }
+                    setDb((d) => ({ ...d, customers: d.customers.map((x) => x.id === c.id ? { ...x, balance: Math.max(0, x.balance - amt) } : x) }));
+                    record('customer', 'update', c.id, { id: c.id, repayment: amt });
+                    setRepay({ ...repay, [c.id]: '' }); flash(`Repayment recorded for ${c.name}`);
+                  }}>Save</button>
+                  {c.balance > 0 && c.phone && <a className="button-link small" target="_blank" rel="noreferrer"
+                    href={whatsappLink(c.phone, `Hello ${c.name}, gentle reminder from ${SHOP}: your balance is ${m(c.balance)}. Thank you!`)}>WhatsApp reminder</a>}
+                </span>
+              </div>
+            );
+          })}
+          {db.customers.length === 0 && <p className="muted pad">No customers yet. Add your first regular.</p>}
+        </section>
+        <form className="dash-card form-card" onSubmit={(e) => {
+          e.preventDefault(); if (!name) return;
+          const c: Customer = { id: uid(), name, phone, balance: 0, limit: Number(limit) || 0 };
+          setDb((d) => ({ ...d, customers: [...d.customers, c] }));
+          record('customer', 'create', c.id, c);
+          setName(''); setPhone(''); flash('Customer added to credit book');
+        }}>
+          <div className="dash-card-head"><h2>Add customer</h2></div>
+          <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Mama Nkechi" /></label>
+          <label>Phone (WhatsApp)<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0803 000 0000" /></label>
+          <label>Credit limit<input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
+          <button className="amber-btn full">Add to credit book</button>
+          <p className="muted">Limits are enforced automatically at checkout — nobody quietly passes their limit.</p>
+        </form>
+      </div>
     </div>
   );
 }
@@ -770,41 +873,70 @@ function Reports({ db, m, currency, summary, pending, onSync }: {
   }, [db.sales]);
   const stockValue = db.products.reduce((a, p) => a + p.cost * (p.weighed ? (p.stockKg ?? 0) : p.stock), 0);
   const owed = db.customers.reduce((a, c) => a + c.balance, 0);
+  const margin = summary.revenue ? Math.round((summary.profit / summary.revenue) * 100) : 0;
   const message = ownerSummaryMessage(summary, {
     shop: SHOP, currency, low: lowStock(db.products).length, expiring: expiringSoon(db.products).length, owed,
   });
+  const maxTop = Math.max(...top.map(([, t]) => t.amount), 1);
   return (
     <div>
-      <div className="ledger-strip">
-        {([['Revenue today', m(summary.revenue)], ['Profit today', m(summary.profit)], ['Sales', String(summary.count)],
-          ['Stock value (cost)', m(stockValue)], ['Credit outstanding', m(owed)]] as [string, string][]).map(([k, v]) => (
-          <div key={k} className="ledger-cell"><span>{k}</span><b className="num">{v}</b></div>
-        ))}
+      <PageHead title="Reports" sub="Today at a glance — revenue, profit, and what is selling.">
+        <span className="head-chip amber"><b className="num">{margin}%</b> margin today</span>
+      </PageHead>
+      <div className="stat-grid four">
+        <section className="dash-card stat-card"><span>Revenue today</span><b className="num">{m(summary.revenue)}</b><small>{summary.count} sales</small></section>
+        <section className="dash-card stat-card"><span>Profit today</span><b className="num">{m(summary.profit)}</b><small>After cost of goods</small></section>
+        <section className="dash-card stat-card"><span>Stock value</span><b className="num">{m(stockValue)}</b><small>At cost, on shelves now</small></section>
+        <section className="dash-card feature-card stat-card"><span>Credit outstanding</span><b className="num">{m(owed)}</b><small>To collect from customers</small></section>
       </div>
-      <div className="split">
-        <div className="panel">
-          <h2>Owner daily summary</h2>
-          <pre className="summary-preview">{message}</pre>
-          <label>Owner WhatsApp number<input placeholder="0803 000 0000" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} /></label>
-          <div className="row">
-            <a className="button-link primary-link" target="_blank" rel="noreferrer" href={whatsappLink(ownerPhone, message)}>Send on WhatsApp</a>
-            <button onClick={() => { navigator.clipboard?.writeText(message); }}>Copy text</button>
-          </div>
-          <p className="muted">Works today via wa.me deep link — no account needed. Automatic nightly sending needs a WhatsApp Business API account (see STRATEGY.md).</p>
-          <h2>Sync</h2>
-          <p className="muted">{pending} record{pending === 1 ? '' : 's'} queued on this till. Sales never wait for network; the queue flushes when online.</p>
-          <button onClick={onSync}>Sync now</button>
+      <div className="split wide-left">
+        <div className="stack">
+          <section className="dash-card list-card">
+            <div className="dash-card-head"><h2>Top sellers today</h2></div>
+            {top.length === 0 && <p className="muted pad">No sales yet today.</p>}
+            {top.map(([name, t], i) => (
+              <div key={name} className="top-row">
+                <span className="rank num">{i + 1}</span>
+                <span className="top-meta"><b>{name}</b>
+                  <span className="top-bar"><span style={{ width: `${Math.max(6, (t.amount / maxTop) * 100)}%` }} /></span>
+                </span>
+                <span className="top-nums"><b className="num">{m(t.amount)}</b><small className="num">× {t.qty}</small></span>
+              </div>
+            ))}
+          </section>
+          <section className="dash-card list-card">
+            <div className="dash-card-head"><h2>Recent sales</h2></div>
+            {[...db.sales].slice(-6).reverse().map((s) => (
+              <div key={s.id} className="last-row">
+                <span className="avatar dark">{monogram(s.cashier)}</span>
+                <span className="last-meta">
+                  <b>{s.lines.map((l) => l.name).slice(0, 2).join(', ')}{s.lines.length > 2 ? '…' : ''}</b>
+                  <small>{new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {s.cashier} · {s.payments.map((p) => p.method).join(' + ')}{s.discount ? ` · −${m(s.discount)} discount` : ''}</small>
+                </span>
+                <b className="num">{m(s.total)}</b>
+              </div>
+            ))}
+            {db.sales.length === 0 && <p className="muted pad">No sales recorded yet.</p>}
+          </section>
         </div>
-        <div className="panel">
-          <h2>Top sellers today</h2>
-          {top.length === 0 && <p className="muted">No sales yet today.</p>}
-          {top.map(([name, t]) => <div key={name} className="line"><span>{name} × {t.qty}</span><b className="num">{m(t.amount)}</b></div>)}
-          <h2>Recent sales</h2>
-          {[...db.sales].slice(-6).reverse().map((s) => (
-            <div key={s.id} className="line">
-              <span>{new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {s.cashier} · {s.payments.map((p) => p.method).join('+')}{s.discount ? ` · −${m(s.discount)} discount` : ''}</span>
-              <b className="num">{m(s.total)}</b></div>
-          ))}
+        <div className="stack">
+          <section className="dash-card form-card">
+            <div className="dash-card-head"><h2>Owner daily summary</h2></div>
+            <pre className="summary-preview">{message}</pre>
+            <label>Owner WhatsApp number<input placeholder="0803 000 0000" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} /></label>
+            <div className="row form-actions">
+              <a className="amber-btn link-btn" target="_blank" rel="noreferrer" href={whatsappLink(ownerPhone, message)}>Send on WhatsApp</a>
+              <button onClick={() => { navigator.clipboard?.writeText(message); }}>Copy text</button>
+            </div>
+            <p className="muted">Works today via wa.me deep link — no account needed. Automatic nightly sending needs a WhatsApp Business API account (see STRATEGY.md).</p>
+          </section>
+          <section className="dash-card dark-card sync-card">
+            <div>
+              <h2>Sync queue</h2>
+              <p><b className="num">{pending}</b> record{pending === 1 ? '' : 's'} queued on this till. Sales never wait for network; the queue flushes when online.</p>
+            </div>
+            <button className="dark-btn" onClick={onSync}>Sync now</button>
+          </section>
         </div>
       </div>
     </div>
@@ -817,40 +949,72 @@ function ShiftScreen({ db, setDb, user, m, flash, record }: { db: DB; setDb: (f:
   const shift = db.shift;
   const expected = shift ? expectedCash(shift, db.sales) : 0;
   const variance = counted ? Number(counted) - expected : 0;
+  const shiftSales = shift ? db.sales.filter((s) => s.at >= shift.openedAt) : [];
   return (
-    <div className="split">
-      <div className="panel">
-        <h2>{shift ? 'Close shift' : 'Open shift'}</h2>
-        {!shift && <>
-          <label>Opening cash float<input type="number" value={opening} onChange={(e) => setOpening(e.target.value)} /></label>
-          <button className="primary big" onClick={() => {
-            const s: Shift = { id: uid(), staff: user.name, openedAt: new Date().toISOString(), openingCash: Number(opening) || 0 };
-            setDb((d) => ({ ...d, shift: s })); record('shift', 'create', s.id, s); flash('Shift opened');
-          }}>Open shift as {user.name}</button>
-        </>}
-        {shift && <>
-          <p>Opened by <b>{shift.staff}</b> at {new Date(shift.openedAt).toLocaleTimeString()} with float <span className="num">{m(shift.openingCash)}</span>.</p>
-          <p>Expected cash in drawer: <b className="num">{m(expected)}</b> <span className="muted">(float + cash sales this shift)</span></p>
-          <label>Counted cash in drawer<input type="number" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Count the drawer, enter it" /></label>
-          {counted && <p className={variance === 0 ? 'ok-text' : 'warn-text'}>
-            {variance === 0 ? 'Drawer balances exactly.' : variance > 0 ? `Over by ${m(variance)}` : `Short by ${m(-variance)} — investigate before closing.`}</p>}
-          <button className="primary big" disabled={!counted} onClick={() => {
-            const closed = { ...shift, closedAt: new Date().toISOString(), countedCash: Number(counted) };
-            setDb((d) => ({ ...d, shift: null, shifts: [...d.shifts, closed] }));
-            record('shift', 'update', shift.id, closed);
-            setCounted(''); flash('Shift closed and reconciled');
-          }}>Close shift</button>
-        </>}
-      </div>
-      <div className="panel">
-        <h2>Why this matters</h2>
-        <p>Every sale, discount and void is tied to a cashier and a shift. Drawer shortages show up against a name — quiet shrinkage becomes visible on day one.</p>
-        <h2>Past shifts</h2>
-        {db.shifts.length === 0 && <p className="muted">None closed yet this demo.</p>}
-        {[...db.shifts].reverse().map((s) => (
-          <div key={s.id} className="line"><span>{s.staff} · {new Date(s.openedAt).toLocaleDateString()}</span>
-            <span className="num">float {m(s.openingCash)} · counted {m(s.countedCash ?? 0)}</span></div>
-        ))}
+    <div>
+      <PageHead title="Shift & drawer" sub="Every sale tied to a cashier and a shift. Shortages show up against a name.">
+        <span className={shift ? 'head-chip ok-chip' : 'head-chip amber'}>{shift ? `Open · ${shift.staff.split(' ')[0]}` : 'No shift open'}</span>
+      </PageHead>
+      <div className="split wide-left">
+        <section className="dash-card shift-card">
+          {!shift && <>
+            <div className="dash-card-head"><h2>Open shift</h2></div>
+            <p className="muted lead">Count the float, open your shift, and start selling. The drawer reconciles against your name at close.</p>
+            <label>Opening cash float<input type="number" value={opening} onChange={(e) => setOpening(e.target.value)} /></label>
+            <button className="amber-btn full big-btn" onClick={() => {
+              const s: Shift = { id: uid(), staff: user.name, openedAt: new Date().toISOString(), openingCash: Number(opening) || 0 };
+              setDb((d) => ({ ...d, shift: s })); record('shift', 'create', s.id, s); flash('Shift opened');
+            }}>Open shift as {user.name}</button>
+          </>}
+          {shift && <>
+            <div className="dash-card-head"><h2>Close shift</h2><span className="muted">Opened {new Date(shift.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {shift.staff}</span></div>
+            <div className="expected-box">
+              <span>Expected cash in drawer</span>
+              <b className="num">{m(expected)}</b>
+              <small>Float {m(shift.openingCash)} + cash sales this shift · {shiftSales.length} sale{shiftSales.length === 1 ? '' : 's'}</small>
+            </div>
+            <label>Counted cash in drawer<input type="number" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Count the drawer, enter it" /></label>
+            {counted && (
+              <div className={variance === 0 ? 'variance ok' : 'variance warn'} role="status">
+                {variance === 0 ? 'Drawer balances exactly.' : variance > 0 ? `Over by ${m(variance)}` : `Short by ${m(-variance)} — investigate before closing.`}
+              </div>
+            )}
+            <button className="amber-btn full big-btn" disabled={!counted} onClick={() => {
+              const closed = { ...shift, closedAt: new Date().toISOString(), countedCash: Number(counted) };
+              setDb((d) => ({ ...d, shift: null, shifts: [...d.shifts, closed] }));
+              record('shift', 'update', shift.id, closed);
+              setCounted(''); flash('Shift closed and reconciled');
+            }}>Close shift</button>
+          </>}
+        </section>
+        <div className="stack">
+          <section className="dash-card dark-card why-card">
+            <div>
+              <h2>Why this matters</h2>
+              <p>Every sale, discount and void is tied to a cashier and a shift. Drawer shortages show up against a name — quiet shrinkage becomes visible on day one.</p>
+            </div>
+          </section>
+          <section className="dash-card list-card">
+            <div className="dash-card-head"><h2>Past shifts</h2></div>
+            {db.shifts.length === 0 && <p className="muted pad">None closed yet this demo.</p>}
+            {[...db.shifts].reverse().map((s) => {
+              const diff = (s.countedCash ?? 0) - expectedCash(s, db.sales);
+              return (
+                <div key={s.id} className="last-row">
+                  <span className="avatar dark">{monogram(s.staff)}</span>
+                  <span className="last-meta">
+                    <b>{s.staff}</b>
+                    <small>{new Date(s.openedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · float {m(s.openingCash)}</small>
+                  </span>
+                  <span className="past-nums">
+                    <b className="num">{m(s.countedCash ?? 0)}</b>
+                    <small className={diff === 0 ? 'ok-text' : 'warn-text'}>{diff === 0 ? 'Balanced' : diff > 0 ? `Over ${m(diff)}` : `Short ${m(-diff)}`}</small>
+                  </span>
+                </div>
+              );
+            })}
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -133,3 +133,15 @@ one system. Tokens: canvas #F4F5F7 on #E4E6EB, white panels radius 20-26px,
 ink #14161A, muted #6B7280, ONE flat amber accent #FFC21C (hover #F5B400),
 Inter Variable, tabular numbers, huge calm totals, no gradients anywhere.
 Other screens inherit tokens only; full rollout waits for Sam's approval.
+
+## V2 rollout (2026-12-27) — approved, every screen
+
+Sam approved the proof ("Love thiss"). The system now covers Stock, Credit
+book, Reports, Shift & drawer, Login/PIN (dark brand panel + PIN pad),
+receipt modal, manager approval and the owner-only lock, plus a floating
+bottom dock on mobile. Page pattern: huge title + muted subline, stat cards
+(one amber feature card per screen), spacious rows instead of dense tables,
+amber primary action, ink secondary, flat colour only. Verified with
+scripts/screenshot-v2-rollout.mjs: 10 screens x desktop/tablet/mobile,
+pay -> receipt and cashier-void -> manager-PIN flows exercised, console
+errors 0. Screenshots in screenshots-v2-rollout/ (local only).
