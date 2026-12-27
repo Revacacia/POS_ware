@@ -25,6 +25,8 @@ export const SEED_PRODUCTS: Product[] = [
   { id: 'p13', name: 'Devon King\u2019s Oil 5L', barcode: '615600026013', category: 'Food', price: 14500, cost: 12600, stock: 21, reorderAt: 10, cartonSize: 4, cartonPrice: 56400, expiry: inDays(190), emoji: '🫒' },
   { id: 'p14', name: 'Close-Up Toothpaste 140g', barcode: '615600026014', category: 'Household', price: 1800, cost: 1420, stock: 73, reorderAt: 36, cartonSize: 36, cartonPrice: 61200, expiry: inDays(320), emoji: '🪥' },
   { id: 'p15', name: 'Pure Water Bag (20)', barcode: '615600026015', category: 'Drinks', price: 500, cost: 320, stock: 95, reorderAt: 50, cartonSize: 1, cartonPrice: 500, expiry: inDays(45), emoji: '💧' },
+  { id: 'p17', name: 'Fresh Tomatoes (per kg)', barcode: '615600026017', category: 'Fresh', price: 1800, cost: 1250, stock: 0, reorderAt: 10, cartonSize: 1, cartonPrice: 1800, expiry: inDays(5), emoji: '', weighed: true, pricePerKg: 1800, stockKg: 42.5 },
+  { id: 'p18', name: 'Garri Ijebu (per kg)', barcode: '615600026018', category: 'Food', price: 1400, cost: 980, stock: 0, reorderAt: 15, cartonSize: 1, cartonPrice: 1400, expiry: inDays(120), emoji: '', weighed: true, pricePerKg: 1400, stockKg: 68 },
   { id: 'p16', name: 'Eggs Crate (30)', barcode: '615600026016', category: 'Dairy', price: 6500, cost: 5400, stock: 16, reorderAt: 8, cartonSize: 1, cartonPrice: 6500, expiry: inDays(9), emoji: '🥚' },
 ];
 

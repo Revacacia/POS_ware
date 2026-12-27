@@ -106,3 +106,29 @@ offline-first: on-device store now (localStorage), SQLite behind the same API on
 desktop, append-only sales events + id/updatedAt records so the V1 sync engine
 pushes/pulls deltas without UI changes. Payments and tax are config/pluggable
 per country from day one.
+
+## V1 update (2026-12-27)
+Dashboard redesigned after Pinterest/Behance/Dribbble + Square/Shopify POS/
+Lightspeed/Toast research (see DESIGN-RESEARCH.md). Direction: "Counter
+Paper" — flat colour only, no gradients until branding, floating pill tab
+dock, price-tag product tiles (no emoji), paper-receipt ticket, tabular mono
+numbers, category tabs, F1–F5 till shortcuts.
+
+V1 features shipped in prototype:
+- Sync queue + pluggable server adapter (simulated server demo; queue count
+  always visible, checkout never waits for network)
+- WhatsApp owner daily summary + credit reminders via wa.me deep links
+- Thermal receipt 58/80mm fixed-width ESC/POS-ready layout + print stylesheet
+- Discount + void gated by manager (owner) PIN for cashiers, recorded on sale
+- Weighed goods by kg (tomatoes, garri) with weight buttons + kg stock
+
+### Accounts Sam needs to provide for production V1
+1. Hosting (e.g. a small VPS / Render / Railway / Supabase) for the real sync
+   server — adapter interface is ready in src/sync.ts.
+2. WhatsApp Business API (Meta) or a provider (Twilio/360dialog) for
+   AUTOMATIC nightly owner summaries + reminders. Deep links work without it.
+3. Domain + registrar decision (selos.io / selos.ng candidates) and
+   CAC/trademark check before branding locks.
+4. Payment provider accounts per country (Paystack/Flutterwave NG, Stripe
+   international) when card payments move beyond recording.
+5. Apple/Google developer accounts when mobile apps go to stores.

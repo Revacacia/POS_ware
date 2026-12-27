@@ -48,3 +48,11 @@ node scripts/screenshot.mjs http://localhost:4173   # screenshots + console-erro
 
 See [STRATEGY.md](STRATEGY.md) for competitor teardown, positioning, roadmap,
 pricing hypothesis, and naming status.
+
+## V1 (2026-12-27)
+Redesigned "Counter Paper" UI (see DESIGN-RESEARCH.md): floating pill dock,
+flat colour, no gradients. New: sync queue + simulated server adapter
+(`src/sync.ts`), WhatsApp owner summary/reminders via wa.me, 58/80mm thermal
+receipt, manager-PIN discount/void approvals, weighed goods by kg.
+Verify: `npm test` (9 tests), `npm run build`, then
+`npm run preview` + `node scripts/screenshot-v1.mjs`.
