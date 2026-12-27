@@ -3,7 +3,7 @@ import type { Customer, Product, Sale, Staff } from './lib';
 const inDays = (d: number) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
 
 export const STAFF: Staff[] = [
-  { id: 's1', name: 'Owner (Sam)', role: 'owner', pin: '1234' },
+  { id: 's1', name: 'Sam (Owner)', role: 'owner', pin: '1234' },
   { id: 's2', name: 'Adaeze — Cashier', role: 'cashier', pin: '1111' },
   { id: 's3', name: 'Tunde — Cashier', role: 'cashier', pin: '2222' },
 ];

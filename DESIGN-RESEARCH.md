@@ -117,3 +117,19 @@ changes.
 - Status only: ok `#1E7A46`, warn `#B7791F`, danger `#B3261E`
 - Ledger line `#E3D9C6`; radius small (10–14px), shadows minimal and warm
 - Type: Georgia/serif display, system sans UI, ui-monospace tabular figures
+
+
+## V2 proof (2026-12-27) — Sam's references win
+
+Sam rejected Counter Paper (too cramped, not an OS/system) and supplied the
+formula himself: Bitepoint restaurant POS (payment modal, amber accent),
+Whale Loans (monochrome calm), restaurant POS payment (big numpad), and
+Fenco finance dashboard (floating dark icon rail, rounded light canvas,
+"Hello, [name]", statistics + mini bars, coloured feature card, analytics
+gauge, last transactions, split bars, dark promo card).
+
+V2 proof = dashboard home (Fenco feel) + till/payment modal (Bitepoint feel),
+one system. Tokens: canvas #F4F5F7 on #E4E6EB, white panels radius 20-26px,
+ink #14161A, muted #6B7280, ONE flat amber accent #FFC21C (hover #F5B400),
+Inter Variable, tabular numbers, huge calm totals, no gradients anywhere.
+Other screens inherit tokens only; full rollout waits for Sam's approval.

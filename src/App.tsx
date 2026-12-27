@@ -27,7 +27,7 @@ function loadDB(): DB {
   return { products: SEED_PRODUCTS, customers: SEED_CUSTOMERS, sales: SEED_SALES, shift: null, shifts: [] };
 }
 
-type Screen = 'pos' | 'inventory' | 'credit' | 'reports' | 'shift';
+type Screen = 'home' | 'pos' | 'inventory' | 'credit' | 'reports' | 'shift';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const today = () => new Date().toISOString().slice(0, 10);
 const SHOP = 'Demo Supermarket';
@@ -41,17 +41,26 @@ const I = {
   clock: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>,
   scan: <svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 8v8M11 8v8M15 8v8" /></svg>,
   lock: <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></svg>,
+  home: <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2" /><rect x="13" y="3" width="8" height="8" rx="2" /><rect x="3" y="13" width="8" height="8" rx="2" /><rect x="13" y="13" width="8" height="8" rx="2" /></svg>,
+  bell: <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 10-12 0c0 6-2 7-2 7h16s-2-1-2-7M10 20a2.2 2.2 0 004 0" /></svg>,
+  search: <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>,
+  help: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3A2.6 2.6 0 1112 12.4V14M12 17.2v.1" /></svg>,
 };
 const CAT_COLOURS: Record<string, string> = {
-  Food: '#14532D', Drinks: '#1D4E89', Dairy: '#B7791F', Bakery: '#9A3412',
-  Household: '#5B21B6', Fresh: '#1E7A46',
+  Food: '#1E7A46', Drinks: '#2563EB', Dairy: '#B7791F', Bakery: '#C2410C',
+  Household: '#6D28D9', Fresh: '#15803D',
+};
+// Soft tile tints (flat, no gradients) — colour identifies category only.
+const CAT_TINT: Record<string, string> = {
+  Food: '#E7F4EC', Drinks: '#E8EFFD', Dairy: '#FBF3DF', Bakery: '#FCEDE6',
+  Household: '#F0EAFB', Fresh: '#E7F6EC',
 };
 const monogram = (name: string) => name.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 export default function App() {
   const [db, setDbState] = useState<DB>(loadDB);
   const [user, setUser] = useState<Staff | null>(null);
-  const [screen, setScreen] = useState<Screen>('pos');
+  const [screen, setScreen] = useState<Screen>('home');
   const [currency, setCurrency] = useState<Currency>('NGN');
   const [country, setCountry] = useState<keyof typeof TAX>('NG');
   const [online, setOnline] = useState(navigator.onLine);
@@ -73,11 +82,15 @@ export default function App() {
     if (demo) setUser(STAFF.find((s) => s.role === demo) ?? STAFF[0]);
     const scr = q.get('screen') as Screen | null;
     if (scr) setScreen(scr);
+    // ?proof=1 — design-proof state: shift open so the till reads live.
+    if (q.get('proof')) setDbState((d) => d.shift ? d : {
+      ...d, shift: { id: 'proof-shift', staff: 'Sam (Owner)', openedAt: new Date().toISOString(), openingCash: 20000 },
+    });
   }, []);
   // keyboard: F1..F5 switch tabs like a real till
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      const map: Record<string, Screen> = { F1: 'pos', F2: 'inventory', F3: 'credit', F4: 'reports', F5: 'shift' };
+      const map: Record<string, Screen> = { F1: 'home', F2: 'pos', F3: 'inventory', F4: 'credit', F5: 'reports', F6: 'shift' };
       if (map[e.key]) { e.preventDefault(); setScreen(map[e.key]); }
     };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
@@ -102,61 +115,211 @@ export default function App() {
   if (!user) return <Login onLogin={setUser} />;
 
   const tabs: [Screen, string, ReactNode][] = [
-    ['pos', 'Till', I.till], ['inventory', 'Stock', I.box], ['credit', 'Credit', I.book],
-    ['reports', 'Reports', I.chart], ['shift', 'Shift', I.clock],
+    ['home', 'Dashboard', I.home], ['pos', 'Till', I.till], ['inventory', 'Stock', I.box],
+    ['credit', 'Credit', I.book], ['reports', 'Reports', I.chart], ['shift', 'Shift', I.clock],
   ];
+
+  const titles: Record<Screen, string> = { home: 'Dashboard', pos: 'Till', inventory: 'Stock', credit: 'Credit book', reports: 'Reports', shift: 'Shift & drawer' };
+  const dateLabel = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="wordmark">Selos<span>working name · V1</span></div>
-        <div className="top-stats">
-          <span className="stat"><label>Today</label><b className="num">{m(summary.revenue)}</b></span>
-          <span className="stat"><label>Sales</label><b className="num">{summary.count}</b></span>
-          <span className={db.shift ? 'chip ok' : 'chip warn'}>{db.shift ? `Shift · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</span>
-          <button className={online ? 'chip sync on' : 'chip sync off'} onClick={syncNow} title="Sync queued records to server">
-            {syncing ? 'Syncing…' : online ? `Online · ${pending} queued` : `Offline · ${pending} queued`}
-          </button>
+      <aside className="rail">
+        <nav className="rail-nav" aria-label="Main">
+          {tabs.map(([s, label, icon]) => (
+            <button key={s} title={label} aria-label={label}
+              className={screen === s ? 'rail-item active' : 'rail-item'} onClick={() => setScreen(s)}
+              aria-current={screen === s ? 'page' : undefined}>
+              {icon}
+              {s === 'inventory' && alerts > 0 && <em className="rail-badge">{alerts}</em>}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-foot">
+          <button className="rail-item" title="Help" aria-label="Help" onClick={() => flash('Help: F1 Dashboard · F2 Till · F3 Stock · F4 Credit · F5 Reports · F6 Shift')}>{I.help}</button>
+          <button className="rail-item" title="Lock till" aria-label="Lock till" onClick={() => setUser(null)}>{I.lock}</button>
         </div>
-        <div className="top-tools">
-          <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
-            <option value="NGN">₦ NGN</option><option value="USD">$ USD</option><option value="GBP">£ GBP</option>
-          </select>
-          <select aria-label="Country and tax" value={country} onChange={(e) => setCountry(e.target.value as keyof typeof TAX)}>
-            <option value="NG">Nigeria · {TAX.NG.label}</option>
-            <option value="GB">UK · {TAX.GB.label}</option>
-            <option value="US">US · {TAX.US.label}</option>
-          </select>
-          <span className="who">{user.name}</span>
-          <button className="quiet" onClick={() => setUser(null)}>Lock</button>
-        </div>
-      </header>
+      </aside>
 
-      <main>
-        <h1 className="screen-title">{{ pos: 'Till', inventory: 'Stock room', credit: 'Credit book', reports: 'Daily report', shift: 'Shift & drawer' }[screen]}</h1>
-        {screen === 'pos' && <Pos db={db} setDb={setDb} user={user} m={m} currency={currency} country={country} flash={flash} record={record} goShift={() => setScreen('shift')} />}
-        {screen === 'inventory' && <Inventory db={db} setDb={setDb} m={m} user={user} flash={flash} record={record} />}
-        {screen === 'credit' && <Credit db={db} setDb={setDb} m={m} flash={flash} record={record} />}
-        {screen === 'reports' && (user.role === 'owner'
-          ? <Reports db={db} m={m} currency={currency} summary={summary} pending={pending} onSync={syncNow} />
-          : <div className="panel"><h2>Owner only</h2><p className="muted">Reports are locked for cashier accounts. Ask the owner to log in.</p></div>)}
-        {screen === 'shift' && <ShiftScreen db={db} setDb={setDb} user={user} m={m} flash={flash} record={record} />}
-        <footer className="foot">
-          <span>Selos V1 · offline-first · desktop + mobile · Nigeria &amp; international</span>
-          <button className="quiet" onClick={() => { localStorage.removeItem(KEY); setDbState(loadDB()); flash('Demo data reset'); }}>Reset demo data</button>
-        </footer>
-      </main>
+      <div className="content">
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand-mark">S</span>
+            <span className="brand-stack"><small>{SHOP} · {titles[screen]}</small><span className="brand-name">selos</span></span>
+          </div>
+          <div className="top-tools">
+            <span className={db.shift ? 'chip ok' : 'chip warn'}>{db.shift ? `Shift · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</span>
+            <button className={online ? 'chip sync on' : 'chip sync off'} onClick={syncNow} title="Sync queued records to server">
+              {syncing ? 'Syncing…' : online ? `Online · ${pending} queued` : `Offline · ${pending} queued`}
+            </button>
+            <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+              <option value="NGN">₦ NGN</option><option value="USD">$ USD</option><option value="GBP">£ GBP</option>
+            </select>
+            <select aria-label="Country and tax" value={country} onChange={(e) => setCountry(e.target.value as keyof typeof TAX)}>
+              <option value="NG">Nigeria · {TAX.NG.label}</option>
+              <option value="GB">UK · {TAX.GB.label}</option>
+              <option value="US">US · {TAX.US.label}</option>
+            </select>
+            <button className="icon-btn" aria-label="Stock alerts" title="Stock alerts" onClick={() => setScreen('inventory')}>
+              {I.bell}{alerts > 0 && <em className="dot-badge">{alerts}</em>}
+            </button>
+            <label className="top-search">
+              <span className="inline-icon">{I.search}</span>
+              <input placeholder="Search products…" aria-label="Search products"
+                onKeyDown={(e) => { if (e.key === 'Enter') setScreen('pos'); }} />
+            </label>
+            <span className="avatar" title={user.name}>{monogram(user.name)}</span>
+          </div>
+        </header>
 
-      <nav className="dock" aria-label="Main">
-        {tabs.map(([s, label, icon]) => (
-          <button key={s} className={screen === s ? 'dock-tab active' : 'dock-tab'} onClick={() => setScreen(s)}
-            aria-current={screen === s ? 'page' : undefined}>
-            <span className="dock-icon">{icon}{s === 'inventory' && alerts > 0 && <em className="badge">{alerts}</em>}</span>
-            <span>{label}{s === 'reports' && user.role === 'cashier' ? ' · owner' : ''}</span>
-          </button>
-        ))}
-      </nav>
+        <main>
+          {screen === 'home' && <Dashboard db={db} user={user} m={m} summary={summary} alerts={alerts}
+            pending={pending} online={online} onSync={syncNow} go={setScreen} dateLabel={dateLabel} />}
+          {screen === 'pos' && <Pos db={db} setDb={setDb} user={user} m={m} currency={currency} country={country} flash={flash} record={record} goShift={() => setScreen('shift')} />}
+          {screen === 'inventory' && <Inventory db={db} setDb={setDb} m={m} user={user} flash={flash} record={record} />}
+          {screen === 'credit' && <Credit db={db} setDb={setDb} m={m} flash={flash} record={record} />}
+          {screen === 'reports' && (user.role === 'owner'
+            ? <Reports db={db} m={m} currency={currency} summary={summary} pending={pending} onSync={syncNow} />
+            : <div className="panel"><h2>Owner only</h2><p className="muted">Reports are locked for cashier accounts. Ask the owner to log in.</p></div>)}
+          {screen === 'shift' && <ShiftScreen db={db} setDb={setDb} user={user} m={m} flash={flash} record={record} />}
+          <footer className="foot">
+            <span>Selos · offline-first · desktop + mobile · Nigeria &amp; international</span>
+            <button className="quiet" onClick={() => { localStorage.removeItem(KEY); setDbState(loadDB()); flash('Demo data reset'); }}>Reset demo data</button>
+          </footer>
+        </main>
+      </div>
       {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
+
+function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, dateLabel }: {
+  db: DB; user: Staff; m: (n: number) => string; summary: ReturnType<typeof daySummary>;
+  alerts: number; pending: number; online: boolean; onSync: () => void;
+  go: (s: Screen) => void; dateLabel: string;
+}) {
+  const firstName = user.name.replace(/\(.*?\)/g, '').trim().split(' ')[0];
+  const low = lowStock(db.products); const exp = expiringSoon(db.products);
+  const owed = db.customers.reduce((a, c) => a + c.balance, 0);
+  const margin = summary.revenue ? Math.round((summary.profit / summary.revenue) * 100) : 0;
+  const avgBasket = summary.count ? Math.round(summary.revenue / summary.count) : 0;
+  // Hourly sales bars for today (8:00–19:00)
+  const hours = Array.from({ length: 12 }, (_, i) => 8 + i);
+  const hourly = hours.map((h) => db.sales
+    .filter((x) => x.at.slice(0, 10) === today() && new Date(x.at).getHours() === h)
+    .reduce((a, x) => a + x.total, 0));
+  const maxHour = Math.max(...hourly, 1);
+  const mix = (['cash', 'transfer', 'card', 'credit'] as Payment['method'][])
+    .map((k) => ({ k, v: summary.byMethod[k] }));
+  const mixTotal = Math.max(mix.reduce((a, x) => a + x.v, 0), 1);
+  const mixColours: Record<string, string> = { cash: '#14161A', transfer: '#FFC21C', card: '#8B93A3', credit: '#E3E6EC' };
+  const gaugeArc = 2 * Math.PI * 52 * 0.75; // 270° arc
+  return (
+    <div className="dash">
+      <div className="dash-greet">
+        <div>
+          <h1>Hello, <span className="greet-name">{firstName}</span></h1>
+          <p>See and control your shop here. {dateLabel}.</p>
+        </div>
+        <div className="staff-strip" aria-label="Staff on till">
+          {STAFF.map((st) => (
+            <span key={st.id} className={st.id === user.id ? 'staff-avatar active' : 'staff-avatar'} title={`${st.name} · ${st.role}`}>
+              {monogram(st.name)}
+            </span>
+          ))}
+          <button className="quiet" onClick={() => go('shift')}>{db.shift ? 'Shift open' : 'Open shift'} ›</button>
+        </div>
+      </div>
+
+      <div className="dash-grid">
+        <section className="dash-card stats-card">
+          <div className="dash-card-head"><h2>Sales statistics</h2><span className="muted">Today</span></div>
+          <div className="stats-big"><b className="num">{m(summary.revenue)}</b><span>Total sales</span></div>
+          <div className="stats-row">
+            <div><span>Profit</span><b className="num">{m(summary.profit)}</b></div>
+            <div><span>Sales</span><b className="num">{summary.count}</b></div>
+            <div><span>Avg basket</span><b className="num">{m(avgBasket)}</b></div>
+          </div>
+          <div className="bars" aria-label="Sales by hour">
+            {hourly.map((v, i) => (
+              <div key={hours[i]} className="bar-col">
+                <div className={v ? 'bar filled' : 'bar'} style={{ height: `${Math.max(8, (v / maxHour) * 64)}px` }} title={`${hours[i]}:00 · ${m(v)}`} />
+                <small>{hours[i]}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="dash-card feature-card">
+          <div className="dash-card-head"><h2>Stock health</h2><span>{alerts} alerts</span></div>
+          <div className="feature-big num">{low.length} low · {exp.length} expiring</div>
+          <ul className="feature-list">
+            {low.slice(0, 3).map((p) => <li key={p.id}>{p.name} — {p.stock} left</li>)}
+            {exp.slice(0, 2).map((p) => <li key={p.id}>{p.name} — expires {new Date(p.expiry + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</li>)}
+            {alerts === 0 && <li>Everything stocked and fresh.</li>}
+          </ul>
+          <button className="feature-btn" onClick={() => go('inventory')}>View stock</button>
+        </section>
+
+        <section className="dash-card gauge-card">
+          <div className="dash-card-head"><h2>Analytics</h2></div>
+          <ul className="legend">
+            <li><i style={{ background: '#14161A' }} /> Profit margin</li>
+            <li><i style={{ background: '#FFC21C' }} /> Credit owed {m(owed)}</li>
+          </ul>
+          <div className="gauge">
+            <svg viewBox="0 0 140 140">
+              <circle cx="70" cy="70" r="52" className="gauge-track" />
+              <circle cx="70" cy="70" r="52" className="gauge-value"
+                strokeDasharray={`${(margin / 100) * gaugeArc} ${2 * Math.PI * 52}`} />
+            </svg>
+            <div className="gauge-centre"><b className="num">{margin}%</b><small>Margin</small></div>
+          </div>
+        </section>
+
+        <section className="dash-card last-card">
+          <div className="dash-card-head"><h2>Last sales</h2>
+            <button className="quiet" onClick={() => go('reports')}>Reports ›</button></div>
+          {[...db.sales].slice(-5).reverse().map((sale) => (
+            <div key={sale.id} className="last-row">
+              <span className="avatar dark">{monogram(sale.cashier)}</span>
+              <span className="last-meta">
+                <b>{sale.lines.map((l) => l.name).slice(0, 2).join(', ')}{sale.lines.length > 2 ? '…' : ''}</b>
+                <small>{new Date(sale.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {sale.cashier} · {sale.payments.map((x) => x.method).join(' + ')}</small>
+              </span>
+              <b className="num">{m(sale.total)}</b>
+            </div>
+          ))}
+          {db.sales.length === 0 && <p className="muted">No sales yet today.</p>}
+        </section>
+
+        <div className="dash-side">
+          <section className="dash-card mix-card">
+            <div className="dash-card-head"><h2>Payment mix</h2></div>
+            <div className="mix-pcts">
+              <div><b className="num">{Math.round((summary.byMethod.cash / mixTotal) * 100)}%</b><span>Cash</span></div>
+              <div><b className="num">{Math.round(((mixTotal - summary.byMethod.cash) / mixTotal) * 100)}%</b><span>Digital + credit</span></div>
+            </div>
+            <div className="mix-bar">
+              {mix.filter((x) => x.v > 0).map((x) => (
+                <span key={x.k} title={`${x.k} ${m(x.v)}`}
+                  style={{ width: `${(x.v / mixTotal) * 100}%`, background: mixColours[x.k] }} />
+              ))}
+            </div>
+            <div className="mix-legend">
+              {mix.map((x) => <span key={x.k}><i style={{ background: mixColours[x.k] }} />{x.k} <b className="num">{m(x.v)}</b></span>)}
+            </div>
+          </section>
+
+          <section className="dash-card dark-card">
+            <div>
+              <h2>{online ? 'All caught up?' : 'Offline, still selling'}</h2>
+              <p>{pending} record{pending === 1 ? '' : 's'} queued on this till. Sales never wait for network — sync when you are ready.</p>
+            </div>
+            <button className="dark-btn" onClick={onSync}>Sync now</button>
+          </section>
+        </div>
+      </div>
     </div>
   );
 }
@@ -170,7 +333,7 @@ function Login({ onLogin }: { onLogin: (s: Staff) => void }) {
   return (
     <div className="login">
       <div className="login-card">
-        <div className="wordmark big">Selos</div>
+        <div className="brand login-brand"><span className="brand-mark">S</span><span className="brand-name">selos</span></div>
         <p className="login-sub">The operating system for selling.<br />Network down? NEPA take light? You still sell.</p>
         <div className="pin-dots" aria-label="PIN entry">{pin ? '●'.repeat(pin.length) : 'Enter staff PIN'}</div>
         <div className="pin-pad">
@@ -195,10 +358,17 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
   db: DB; setDb: (f: (d: DB) => DB) => void; user: Staff; m: (n: number) => string; currency: Currency;
   country: keyof typeof TAX; flash: (t: string) => void; record: RecordFn; goShift: () => void;
 }) {
+  const proof = typeof location !== 'undefined' && new URLSearchParams(location.search).get('proof');
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('All');
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [pay, setPay] = useState<Record<Payment['method'], string>>({ cash: '', transfer: '', card: '', credit: '' });
+  const [cart, setCart] = useState<CartLine[]>(proof ? [
+    { productId: 'p1', qty: 10, unit: 'piece' }, { productId: 'p4', qty: 2, unit: 'piece' },
+    { productId: 'p6', qty: 4, unit: 'piece' }, { productId: 'p8', qty: 1, unit: 'piece' },
+  ] : []);
+  const [pay, setPay] = useState<Record<Payment['method'], string>>(
+    proof ? { cash: '10000', transfer: '', card: '', credit: '' } : { cash: '', transfer: '', card: '', credit: '' });
+  const [payOpen, setPayOpen] = useState(!!proof);
+  const [method, setMethod] = useState<Payment['method']>('cash');
   const [customerId, setCustomerId] = useState('');
   const [discountPct, setDiscountPct] = useState('0');
   const [receipt, setReceipt] = useState<Sale | null>(null);
@@ -254,6 +424,7 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
       customers: d.customers.map((c) => (c.id === customerId ? { ...c, balance: c.balance + creditAmount } : c)),
     }));
     record('sale', 'create', sale.id, sale);
+    setPayOpen(false);
     setReceipt(sale); setCart([]); setPay({ cash: '', transfer: '', card: '', credit: '' }); setCustomerId(''); setDiscountPct('0');
   };
   const tryComplete = () => {
@@ -261,18 +432,29 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
     else complete();
   };
 
+  const paidTotal = payments.reduce((a, p) => a + p.amount, 0);
+  const remaining = Math.max(0, total - paidTotal);
+  const quickChips = [...new Set([total, Math.ceil(total / 500) * 500, Math.ceil(total / 1000) * 1000,
+    Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000])].filter((v) => v >= total && v > 0).slice(0, 4);
+  const numpad = (k: string) => {
+    const cur = pay[method];
+    if (k === '⌫') setPay({ ...pay, [method]: cur.slice(0, -1) });
+    else if (k === 'C') setPay({ ...pay, [method]: '' });
+    else setPay({ ...pay, [method]: (cur === '0' ? '' : cur) + k });
+  };
+  const methodLabel = (mm: Payment['method']) => mm === 'credit' ? 'Credit' : mm[0].toUpperCase() + mm.slice(1);
+
   return (
     <div className="pos">
-      <section className="catalog">
+      <section className="catalog panel-flat">
         <div className="search-row">
-          <input autoFocus placeholder="Search name or type barcode, then Enter" value={query} aria-label="Search products"
+          <input autoFocus placeholder="Search products or type barcode, then Enter" value={query} aria-label="Search products"
             onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && scan()} />
           <button className="scan-btn" onClick={scan}><span className="inline-icon">{I.scan}</span> Scan</button>
         </div>
         <div className="cat-tabs" role="tablist" aria-label="Categories">
           {categories.map((c) => (
             <button key={c} role="tab" aria-selected={cat === c} className={cat === c ? 'cat active' : 'cat'}
-              style={cat === c && CAT_COLOURS[c] ? { background: CAT_COLOURS[c], borderColor: CAT_COLOURS[c] } : undefined}
               onClick={() => setCat(c)}>{c}</button>
           ))}
         </div>
@@ -280,25 +462,24 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
           {visible.map((p) => {
             const low = p.weighed ? (p.stockKg ?? 0) <= p.reorderAt : p.stock <= p.reorderAt;
             return (
-              <article key={p.id} className="tag" onClick={() => add(p, p.weighed ? 'kg' : 'piece', p.weighed ? 0.5 : 1)}>
-                <div className="tag-band" style={{ background: CAT_COLOURS[p.category] ?? '#14532D' }}>
-                  <span className="monogram">{monogram(p.name)}</span><span>{p.category}</span>
+              <article key={p.id} className="card" onClick={() => add(p, p.weighed ? 'kg' : 'piece', p.weighed ? 0.5 : 1)}>
+                <div className="card-tile" style={{ background: CAT_TINT[p.category] ?? '#EEF0F3', color: CAT_COLOURS[p.category] ?? '#374151' }}>
+                  <span className="monogram">{monogram(p.name)}</span>
+                  {low && <span className="low-pill">Low</span>}
                 </div>
-                <div className="tag-body">
-                  <div className="tag-name">{p.name}</div>
-                  <div className="tag-price num">{m(p.weighed ? (p.pricePerKg ?? p.price) : p.price)}<small>{p.weighed ? ' / kg' : ' / piece'}</small></div>
-                  <div className={low ? 'stock low' : 'stock'}>{p.weighed ? `${p.stockKg ?? 0} kg left` : `${p.stock} in stock`}{low ? ' · LOW' : ''} · {p.barcode.slice(-4)}</div>
-                  {p.weighed && (
-                    <div className="weight-row" onClick={(e) => e.stopPropagation()}>
-                      {[0.25, 0.5, 1, 2].map((w) => <button key={w} onClick={() => add(p, 'kg', w)}>{w}kg</button>)}
-                    </div>
-                  )}
-                  {!p.weighed && p.cartonSize > 1 && (
-                    <button className="carton" onClick={(e) => { e.stopPropagation(); add(p, 'carton'); }}>
-                      + Carton of {p.cartonSize} · <span className="num">{m(p.cartonPrice)}</span>
-                    </button>
-                  )}
-                </div>
+                <div className="card-name">{p.name}</div>
+                <div className="card-meta">{p.category} · {p.weighed ? `${p.stockKg ?? 0} kg left` : `${p.stock} in stock`}</div>
+                <div className="card-price num">{m(p.weighed ? (p.pricePerKg ?? p.price) : p.price)}<small>{p.weighed ? ' / kg' : ''}</small></div>
+                {p.weighed && (
+                  <div className="weight-row" onClick={(e) => e.stopPropagation()}>
+                    {[0.25, 0.5, 1, 2].map((w) => <button key={w} onClick={() => add(p, 'kg', w)}>{w}kg</button>)}
+                  </div>
+                )}
+                {!p.weighed && p.cartonSize > 1 && (
+                  <button className="carton" onClick={(e) => { e.stopPropagation(); add(p, 'carton'); }}>
+                    Carton of {p.cartonSize} · <span className="num">{m(p.cartonPrice)}</span>
+                  </button>
+                )}
               </article>
             );
           })}
@@ -306,57 +487,127 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
         </div>
       </section>
 
-      <section className="ticket" aria-label="Current sale">
-        <div className="ticket-head"><h2>Ticket</h2><span className="muted">{cart.length} lines</span></div>
-        {cart.length === 0 && <p className="muted">Tap a price tag or scan a barcode. Carton and kilo pricing built in — no calculator wahala.</p>}
-        {cart.map((l) => {
-          const p = db.products.find((x) => x.id === l.productId)!;
-          const step = l.unit === 'kg' ? 0.25 : 1;
-          return (
-            <div key={l.productId + l.unit} className="line">
-              <span className="line-name">{p.name}<small>{l.unit === 'kg' ? 'by weight' : l.unit}</small></span>
-              <span className="qty">
-                <button aria-label="Decrease" onClick={() => setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty - step).toFixed(3) } : x).filter((x) => x.qty > 0))}>−</button>
-                <b className="num">{l.qty}{l.unit === 'kg' ? 'kg' : ''}</b>
-                <button aria-label="Increase" onClick={() => setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty + step).toFixed(3) } : x))}>+</button>
-              </span>
-              <b className="num">{m(lineAmount(p, l))}</b>
+      <section className="order" aria-label="Current order">
+        <div className="order-head">
+          <h2>Current order</h2>
+          <span className="order-count">{cart.reduce((a, l) => a + (l.unit === 'kg' ? 1 : l.qty), 0)} items</span>
+        </div>
+        <div className="order-lines">
+          {cart.length === 0 && (
+            <div className="order-empty">
+              <p>No items yet</p>
+              <small>Tap a product or scan a barcode to start a sale.</small>
             </div>
-          );
-        })}
+          )}
+          {cart.map((l) => {
+            const p = db.products.find((x) => x.id === l.productId)!;
+            const step = l.unit === 'kg' ? 0.25 : 1;
+            return (
+              <div key={l.productId + l.unit} className="line">
+                <span className="mini-tile" style={{ background: CAT_TINT[p.category] ?? '#EEF0F3', color: CAT_COLOURS[p.category] ?? '#374151' }}>{monogram(p.name)}</span>
+                <span className="line-name">{p.name}
+                  <small className="num">{m(l.unit === 'kg' ? (p.pricePerKg ?? p.price) : l.unit === 'carton' ? p.cartonPrice : p.price)}{l.unit === 'kg' ? ' / kg' : l.unit === 'carton' ? ` / carton of ${p.cartonSize}` : ''}</small>
+                </span>
+                <span className="qty">
+                  <button aria-label="Decrease" onClick={() => setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty - step).toFixed(3) } : x).filter((x) => x.qty > 0))}>−</button>
+                  <b className="num">{l.qty}{l.unit === 'kg' ? 'kg' : ''}</b>
+                  <button aria-label="Increase" onClick={() => setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty + step).toFixed(3) } : x))}>+</button>
+                </span>
+                <b className="num line-amt">{m(lineAmount(p, l))}</b>
+              </div>
+            );
+          })}
+        </div>
         {cart.length > 0 && (
           <div className="ticket-actions">
             <label className="discount">Discount %
               <input inputMode="decimal" value={discountPct} onChange={(e) => setDiscountPct(e.target.value)} />
             </label>
-            <button className="quiet danger-text" onClick={() => guard('Void whole ticket', () => { setCart([]); setDiscountPct('0'); flash('Ticket voided'); })}>Void ticket</button>
+            <button className="quiet danger-text" onClick={() => guard('Void whole ticket', () => { setCart([]); setDiscountPct('0'); flash('Ticket voided'); })}>Void order</button>
           </div>
         )}
         <div className="totals">
-          {discountAmt > 0 && <div className="muted"><span>Subtotal</span><span className="num">{m(subtotal)}</span></div>}
-          {discountAmt > 0 && <div className="muted"><span>Discount {pct}%{needsManagerApproval(user.role, pct) ? ' · manager PIN needed' : ''}</span><span className="num">−{m(discountAmt)}</span></div>}
+          <div><span>Subtotal</span><span className="num">{m(subtotal)}</span></div>
+          {discountAmt > 0 && <div><span>Discount {pct}%{needsManagerApproval(user.role, pct) ? ' · manager PIN needed' : ''}</span><span className="num">−{m(discountAmt)}</span></div>}
+          <div><span>{tax.label} included</span><span className="num">{m(taxIncluded)}</span></div>
+          {user.role === 'owner' && cart.length > 0 && <div className="profit-row"><span>Profit on this sale</span><span className="num">{m(cartProfit(db.products, cart) - discountAmt)}</span></div>}
           <div className="grand"><span>Total</span><b className="num">{m(total)}</b></div>
-          <div className="muted"><span>{tax.label} included</span><span className="num">{m(taxIncluded)}</span></div>
-          {user.role === 'owner' && cart.length > 0 && <div className="muted"><span>Profit on this sale</span><span className="num">{m(cartProfit(db.products, cart) - discountAmt)}</span></div>}
         </div>
-        <h3>Payment</h3>
-        {(['cash', 'transfer', 'card', 'credit'] as Payment['method'][]).map((method) => (
-          <label key={method} className="pay-row">{method === 'credit' ? 'Credit book' : method[0].toUpperCase() + method.slice(1)}
-            <input inputMode="numeric" placeholder="0" value={pay[method]} onChange={(e) => setPay({ ...pay, [method]: e.target.value })} />
-            <button onClick={() => setPay({ ...pay, [method]: String(Math.max(0, total - payments.filter((p) => p.method !== method).reduce((a, p) => a + p.amount, 0))) })}>Rest</button>
-          </label>
-        ))}
-        {creditAmount > 0 && (
-          <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Credit customer">
-            <option value="">Who is taking credit?</option>
-            {db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} — owes {m(c.balance)} / limit {m(c.limit)}</option>)}
-          </select>
-        )}
-        <div className="change num">Paid {m(payments.reduce((a, p) => a + p.amount, 0))} · Change {m(changeDue(payments, total))}</div>
-        <button className="primary big" disabled={!covered} onClick={tryComplete}>Complete sale</button>
-        {!db.shift && <p className="warn-text">No shift open — open one so the drawer reconciles.</p>}
+        <button className="charge-btn" disabled={cart.length === 0} onClick={() => setPayOpen(true)}>
+          Charge <span className="num">{m(total)}</span>
+        </button>
+        {!db.shift && <p className="warn-text center">No shift open — open one so the drawer reconciles.</p>}
       </section>
 
+      {payOpen && (
+        <div className="modal" onClick={() => setPayOpen(false)}>
+          <div className="pay-modal" role="dialog" aria-label="Payment" onClick={(e) => e.stopPropagation()}>
+            <div className="pay-head">
+              <h2>Payment</h2>
+              <button className="quiet" aria-label="Close payment" onClick={() => setPayOpen(false)}>✕</button>
+            </div>
+            <div className="pay-cols">
+              <div className="pay-details">
+                <h3>Transaction details</h3>
+                {cart.map((l) => {
+                  const p = db.products.find((x) => x.id === l.productId)!;
+                  return (
+                    <div key={l.productId + l.unit} className="detail-line">
+                      <span>{p.name}<small>{l.qty}{l.unit === 'kg' ? ' kg' : l.unit === 'carton' ? ` carton${l.qty > 1 ? 's' : ''}` : '×'}</small></span>
+                      <span className="num">{m(lineAmount(p, l))}</span>
+                    </div>
+                  );
+                })}
+                <div className="detail-line muted-line"><span>Items ({cart.length})</span><span className="num">{m(subtotal)}</span></div>
+                {discountAmt > 0 && <div className="detail-line muted-line"><span>Discount {pct}%</span><span className="num">−{m(discountAmt)}</span></div>}
+                <div className="detail-line muted-line"><span>{tax.label} included</span><span className="num">{m(taxIncluded)}</span></div>
+                <div className="detail-total"><span>Total</span><b className="num">{m(total)}</b></div>
+                <div className="split-summary">
+                  {payments.map((p) => (
+                    <button key={p.method} className="split-chip" onClick={() => setMethod(p.method)}>
+                      {methodLabel(p.method)} <b className="num">{m(p.amount)}</b>
+                    </button>
+                  ))}
+                  {remaining > 0 && paidTotal > 0 && <span className="split-remaining">Remaining <b className="num">{m(remaining)}</b></span>}
+                  {paidTotal > total && <span className="split-change">Change <b className="num">{m(changeDue(payments, total))}</b></span>}
+                </div>
+                {creditAmount > 0 && (
+                  <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Credit customer">
+                    <option value="">Who is taking credit?</option>
+                    {db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} — owes {m(c.balance)} / limit {m(c.limit)}</option>)}
+                  </select>
+                )}
+              </div>
+              <div className="pay-pad">
+                <div className="method-tabs" role="tablist" aria-label="Payment method">
+                  {(['cash', 'transfer', 'card', 'credit'] as Payment['method'][]).map((mm) => (
+                    <button key={mm} role="tab" aria-selected={method === mm}
+                      className={method === mm ? 'method active' : 'method'} onClick={() => setMethod(mm)}>
+                      {methodLabel(mm)}{pay[mm] && method !== mm ? <small className="num">{m(parseFloat(pay[mm]) || 0)}</small> : null}
+                    </button>
+                  ))}
+                </div>
+                <div className="pay-amount num">{pay[method] ? m(parseFloat(pay[method]) || 0) : m(0)}</div>
+                <div className="quick-row">
+                  {quickChips.map((v) => (
+                    <button key={v} className="quick-chip num" onClick={() => setPay({ ...pay, [method]: String(v) })}>{m(v)}</button>
+                  ))}
+                  <button className="quick-chip" onClick={() => setPay({ ...pay, [method]: String(Math.max(0, total - payments.filter((p) => p.method !== method).reduce((a, p) => a + p.amount, 0))) })}>Exact</button>
+                </div>
+                <div className="numpad">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => (
+                    <button key={k} onClick={() => numpad(k)}>{k}</button>
+                  ))}
+                </div>
+                <button className="pay-btn" disabled={!covered} onClick={tryComplete}>
+                  Pay <span className="num">{m(total)}</span>
+                </button>
+                {!covered && total > 0 && <p className="pay-hint">Remaining <b className="num">{m(remaining)}</b> — split across methods if needed.</p>}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {approval && (
         <div className="modal">
           <div className="dialog">
