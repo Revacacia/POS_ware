@@ -553,3 +553,183 @@ main{padding:26px 40px 40px;flex:1}
   .settings-rows>div{flex-direction:column;gap:3px}
   .settings-rows b{text-align:left}
 }
+
+/* ---------- Motion system (Sam, 2026-12-28) ----------
+   Tokens: --t-fast 150ms (press/hover), --t-med 240ms (tabs, chips,
+   modals), --t-slow 350ms (screen + scroll reveals). Ease-out everywhere;
+   nothing blocks input; prefers-reduced-motion disables all of it.
+   Zero gradients still — shimmer is an opacity pulse, not a gradient. */
+:root{
+  --t-fast:150ms; --t-med:240ms; --t-slow:350ms;
+  --ease-out:cubic-bezier(.22,.9,.28,1);
+  --ease-pop:cubic-bezier(.2,1.4,.36,1);
+  --rail-step:68px;
+}
+html{scroll-behavior:smooth}
+
+/* Scroll-triggered reveals (IntersectionObserver in src/motion.tsx).
+   Only armed when JS adds .js-motion, so no-JS / reduced-motion never
+   hides content. */
+.js-motion .reveal-init{opacity:0;transform:translateY(16px)}
+.js-motion .reveal-init.revealed{opacity:1;transform:none;
+  transition:opacity var(--t-slow) var(--ease-out) var(--reveal-delay,0ms),
+             transform var(--t-slow) var(--ease-out) var(--reveal-delay,0ms)}
+
+/* Screen transitions between rail screens + auth views */
+@keyframes screen-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.screen-enter{animation:screen-in var(--t-slow) var(--ease-out)}
+.login-shell{animation:screen-in var(--t-slow) var(--ease-out)}
+
+/* Buttons: hover lift, active press, animated focus ring */
+button,.button-link{transition:background var(--t-fast) var(--ease-out),
+  border-color var(--t-fast) var(--ease-out),color var(--t-fast) var(--ease-out),
+  transform var(--t-fast) var(--ease-out),box-shadow var(--t-fast) var(--ease-out)}
+button:hover:not(:disabled),.button-link:hover{transform:translateY(-1px);
+  box-shadow:0 6px 16px rgba(16,24,40,.10)}
+button:active:not(:disabled),.button-link:active{transform:translateY(0) scale(.97);
+  box-shadow:none;transition-duration:70ms}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{
+  outline:3px solid var(--accent);outline-offset:2px;
+  box-shadow:0 0 0 6px var(--accent-soft)}
+.charge-btn:hover:not(:disabled),.pay-btn:hover:not(:disabled),
+.amber-btn:hover:not(:disabled){box-shadow:0 10px 24px rgba(245,180,0,.35)}
+.rail-item:hover,.cat:hover,.method:hover,.seg button:hover,.numpad button:hover,
+.pin-pad button:hover{transform:none;box-shadow:none}
+.rail-item:active,.numpad button:active,.pin-pad button:active{transform:scale(.92)}
+
+/* Inputs: focus border + glow transition */
+input,select{transition:border-color var(--t-fast) var(--ease-out),
+  box-shadow var(--t-fast) var(--ease-out),background var(--t-fast) var(--ease-out)}
+input:focus,select:focus{border-color:var(--accent);outline:none;
+  box-shadow:0 0 0 4px var(--accent-soft)}
+.top-search,.inline-search{transition:border-color var(--t-fast) var(--ease-out),
+  box-shadow var(--t-fast) var(--ease-out)}
+.top-search:focus-within,.inline-search:focus-within{border-color:var(--accent);
+  box-shadow:0 0 0 4px var(--accent-soft)}
+.top-search input:focus,.inline-search input:focus{box-shadow:none}
+label{transition:color var(--t-fast) var(--ease-out)}
+label:focus-within{color:var(--ink)}
+
+/* Rail: white active pill slides between icons */
+.rail-nav{position:relative}
+.rail-pill{position:absolute;top:0;left:0;width:58px;height:58px;border-radius:50%;
+  background:#fff;transition:transform var(--t-med) var(--ease-pop);pointer-events:none;
+  transform:translateY(calc(var(--rail-index,0) * var(--rail-step)))}
+.rail-item{z-index:1;transition:color var(--t-med) var(--ease-out),
+  background var(--t-fast) var(--ease-out),transform var(--t-fast) var(--ease-out)}
+.rail-item.active{background:transparent;color:#14161A}
+.rail-item svg{transition:transform var(--t-med) var(--ease-pop)}
+.rail-item.active svg{transform:scale(1.12)}
+.rail-badge,.dot-badge{animation:badge-pop var(--t-med) var(--ease-pop)}
+@keyframes badge-pop{from{transform:scale(.4)}to{transform:scale(1)}}
+.icon-btn svg{transition:transform var(--t-med) var(--ease-pop)}
+.icon-btn:hover svg{transform:rotate(14deg) scale(1.08)}
+.staff-avatar{transition:transform var(--t-med) var(--ease-pop),
+  background var(--t-med) var(--ease-out),color var(--t-med) var(--ease-out)}
+.staff-avatar.active{transform:scale(1.1)}
+.avatar{transition:transform var(--t-med) var(--ease-pop)}
+.avatar:hover{transform:scale(1.06)}
+
+/* Tabs, chips, segmented + method selection */
+.cat,.method,.seg button,.quick-chip,.split-chip,.head-chip,.chip{
+  transition:background var(--t-med) var(--ease-out),color var(--t-med) var(--ease-out),
+  transform var(--t-fast) var(--ease-out),box-shadow var(--t-med) var(--ease-out)}
+.cat.active,.method.active,.seg button.active{transform:scale(1.03)}
+.quick-chip:active,.split-chip:active{transform:scale(.94)}
+.choice-card{transition:border-color var(--t-med) var(--ease-out),
+  background var(--t-med) var(--ease-out),transform var(--t-fast) var(--ease-out),
+  box-shadow var(--t-med) var(--ease-out)}
+.choice-card.active{transform:scale(1.015);box-shadow:0 10px 26px rgba(245,180,0,.22)}
+
+/* Product tiles + rows */
+.card{transition:border-color var(--t-fast) var(--ease-out),
+  box-shadow var(--t-med) var(--ease-out),transform var(--t-med) var(--ease-out)}
+.card:hover{transform:translateY(-4px);box-shadow:0 16px 34px rgba(16,24,40,.12)}
+.card:active{transform:translateY(-1px) scale(.98);transition-duration:70ms}
+.card-tile .monogram{transition:transform var(--t-med) var(--ease-pop)}
+.card:hover .card-tile .monogram{transform:scale(1.14)}
+.product-row,.customer-row,.top-row,.last-row{
+  transition:background var(--t-fast) var(--ease-out)}
+.product-row:hover,.customer-row:hover,.top-row:hover,.last-row:hover{background:#FAFAFB}
+.mini-tile{transition:transform var(--t-med) var(--ease-pop)}
+.product-row:hover .mini-tile,.last-row:hover .avatar{transform:scale(1.08)}
+
+/* Cart lines: slide in on add, collapse on remove, qty pop */
+@keyframes line-in{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+.line{animation:line-in var(--t-med) var(--ease-out)}
+.line.removing{opacity:0;transform:translateX(24px);
+  transition:opacity 180ms var(--ease-out),transform 180ms var(--ease-out)}
+@keyframes qty-pop{0%{transform:scale(1.35)}100%{transform:scale(1)}}
+.qty b{display:inline-block;animation:qty-pop var(--t-fast) var(--ease-pop)}
+.totals .grand b{display:inline-block}
+.order-empty{animation:screen-in var(--t-med) var(--ease-out)}
+
+/* Dashboard data viz: bars grow, gauge sweeps, mix/limit/top bars fill */
+@keyframes bar-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.bar{transform-origin:bottom;animation:bar-grow 650ms var(--ease-out) both}
+.gauge-value{transition:stroke-dasharray 900ms var(--ease-out)}
+@keyframes fill-x{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.mix-bar span,.limit-bar>span,.top-bar>span{transform-origin:left;
+  animation:fill-x 700ms var(--ease-out) both;
+  transition:width var(--t-slow) var(--ease-out)}
+.mix-bar span:nth-child(2){animation-delay:90ms}
+.mix-bar span:nth-child(3){animation-delay:180ms}
+.mix-bar span:nth-child(4){animation-delay:270ms}
+
+/* Modals: backdrop fade + panel scale/rise in, reverse on close */
+@keyframes backdrop-in{from{opacity:0}to{opacity:1}}
+@keyframes modal-in{from{opacity:0;transform:translateY(22px) scale(.965)}
+  to{opacity:1;transform:none}}
+.modal{animation:backdrop-in var(--t-med) var(--ease-out)}
+.pay-modal,.dialog,.receipt-modal{animation:modal-in var(--t-med) var(--ease-out)}
+.modal.closing{opacity:0;transition:opacity 180ms var(--ease-out)}
+.modal.closing .pay-modal,.modal.closing .dialog,.modal.closing .receipt-modal{
+  opacity:0;transform:translateY(14px) scale(.97);
+  transition:opacity 180ms var(--ease-out),transform 180ms var(--ease-out)}
+/* Receipt prints in, top to bottom */
+@keyframes receipt-print{from{clip-path:inset(0 0 100% 0);transform:translateY(-8px)}
+  to{clip-path:inset(0 0 0 0);transform:none}}
+.thermal{animation:receipt-print 650ms var(--ease-out) 120ms both}
+
+/* Toast: rises in with a success tick pop */
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,18px) scale(.96)}
+  to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.toast{animation:toast-in var(--t-med) var(--ease-pop)}
+.toast .toast-tick{display:inline-grid;place-items:center;width:22px;height:22px;
+  border-radius:50%;background:var(--accent);color:var(--accent-ink);
+  font-size:.8rem;font-weight:900;margin-right:9px;vertical-align:-6px;
+  animation:badge-pop var(--t-med) var(--ease-pop) 60ms both}
+.err{animation:screen-in var(--t-med) var(--ease-out)}
+.variance{animation:screen-in var(--t-med) var(--ease-out)}
+
+/* PIN dots pop as digits land; numpad/PIN keys press */
+.pin-dot{transition:background var(--t-fast) var(--ease-out)}
+.pin-dot.filled{animation:qty-pop var(--t-med) var(--ease-pop)}
+.numpad button,.pin-pad button{transition:background var(--t-fast) var(--ease-out),
+  transform 70ms var(--ease-out)}
+.pay-amount{transition:transform var(--t-fast) var(--ease-out)}
+
+/* Loading / syncing: flat opacity-pulse skeleton (no gradient shimmer) */
+@keyframes skeleton-pulse{0%,100%{opacity:.45}50%{opacity:.9}}
+.skeleton{background:#E8EAEF;border-radius:12px;animation:skeleton-pulse 1.2s ease-in-out infinite}
+.chip.sync.syncing{animation:skeleton-pulse 1s ease-in-out infinite}
+.locked-icon{animation:badge-pop var(--t-slow) var(--ease-pop)}
+
+/* Rail pill geometry per breakpoint */
+@media (max-width:900px){
+  :root{--rail-step:62px}
+  .rail-pill{width:52px;height:52px}
+}
+@media (max-width:640px){
+  :root{--rail-step:48px}
+  .rail-pill{width:46px;height:46px;
+    transform:translateX(calc(var(--rail-index,0) * var(--rail-step)))}
+  .card:hover{transform:none}
+}
+
+/* Reduced motion: everything instant, nothing hidden */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  html{scroll-behavior:auto}
+  .js-motion .reveal-init{opacity:1;transform:none}
+}
