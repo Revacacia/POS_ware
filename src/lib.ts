@@ -36,12 +36,13 @@ export interface Customer { id: string; name: string; phone: string; balance: nu
 export interface Staff { id: string; name: string; role: Role; pin: string }
 export interface Shift { id: string; staff: string; openedAt: string; openingCash: number; closedAt?: string; countedCash?: number }
 
-// Default display currency is USD (Sam, 2026-12-28). Seed/base amounts stay in NGN
-// and convert at the demo rate below, so switching to NGN/GBP stays truthful.
+// Default currency is USD (Sam, 2026-12-28) and USD is now the base currency:
+// seed/demo amounts are stored in dollars at US-store scale, and the NGN/GBP
+// switcher converts from USD at the demo rates below.
 // Production: per-store base currency + live/entered rates.
 export const DEFAULT_CURRENCY: Currency = 'USD';
 export const DEFAULT_COUNTRY = 'US';
-export const RATES: Record<Currency, number> = { NGN: 1, USD: 1 / 1550, GBP: 1 / 1980 };
+export const RATES: Record<Currency, number> = { USD: 1, NGN: 1550, GBP: 0.79 };
 export const SYMBOLS: Record<Currency, string> = { NGN: '₦', USD: '$', GBP: '£' };
 // Per-country tax config (international from day one). NG VAT 7.5%, UK VAT 20%, US sales tax varies by state (demo 0, configurable).
 export const TAX: Record<string, { label: string; rate: number }> = {
@@ -50,14 +51,15 @@ export const TAX: Record<string, { label: string; rate: number }> = {
   US: { label: 'Sales tax (state)', rate: 0 },
 };
 
+export const round2 = (n: number) => Math.round(n * 100) / 100;
 const LOCALES: Record<Currency, string> = { NGN: 'en-NG', USD: 'en-US', GBP: 'en-GB' };
-export function money(amountNGN: number, currency: Currency = DEFAULT_CURRENCY): string {
-  const v = amountNGN * RATES[currency];
+export function money(amountUSD: number, currency: Currency = DEFAULT_CURRENCY): string {
+  const v = amountUSD * RATES[currency];
   return SYMBOLS[currency] + v.toLocaleString(LOCALES[currency], { maximumFractionDigits: currency === 'NGN' ? 0 : 2, minimumFractionDigits: currency === 'NGN' ? 0 : 2 });
 }
 
 export function lineAmount(p: Product, line: CartLine): number {
-  if (line.unit === 'kg') return Math.round((p.pricePerKg ?? p.price) * line.qty);
+  if (line.unit === 'kg') return round2((p.pricePerKg ?? p.price) * line.qty);
   return line.unit === 'carton' ? p.cartonPrice * line.qty : p.price * line.qty;
 }
 export function linePieces(p: Product, line: CartLine): number {
@@ -65,20 +67,20 @@ export function linePieces(p: Product, line: CartLine): number {
   return line.unit === 'carton' ? p.cartonSize * line.qty : line.qty;
 }
 export function lineCost(p: Product, line: CartLine): number {
-  if (line.unit === 'kg') return Math.round(p.cost * line.qty); // cost = cost per kg for weighed goods
+  if (line.unit === 'kg') return round2(p.cost * line.qty); // cost = cost per kg for weighed goods
   return p.cost * linePieces(p, line);
 }
 export function cartTotal(products: Product[], cart: CartLine[]): number {
-  return cart.reduce((sum, l) => {
+  return round2(cart.reduce((sum, l) => {
     const p = products.find((x) => x.id === l.productId);
     return p ? sum + lineAmount(p, l) : sum;
-  }, 0);
+  }, 0));
 }
 export function cartProfit(products: Product[], cart: CartLine[]): number {
-  return cart.reduce((sum, l) => {
+  return round2(cart.reduce((sum, l) => {
     const p = products.find((x) => x.id === l.productId);
     return p ? sum + lineAmount(p, l) - lineCost(p, l) : sum;
-  }, 0);
+  }, 0));
 }
 /** Apply a completed sale to stock. Returns new product list (immutable). */
 export function applySaleToStock(products: Product[], cart: CartLine[]): Product[] {
@@ -95,7 +97,7 @@ export function applySaleToStock(products: Product[], cart: CartLine[]): Product
 }
 /** Discount: returns discounted total. Discounts/voids by a cashier need manager approval. */
 export function discountedTotal(total: number, discountPct: number): number {
-  return Math.round(total * (1 - Math.min(90, Math.max(0, discountPct)) / 100));
+  return round2(total * (1 - Math.min(90, Math.max(0, discountPct)) / 100));
 }
 export function needsManagerApproval(role: Role, discountPct: number): boolean {
   return role !== 'owner' && discountPct > 0;
@@ -104,10 +106,10 @@ export function managerPinOk(staff: Staff[], pin: string): Staff | null {
   return staff.find((s) => s.role === 'owner' && s.pin === pin) ?? null;
 }
 export function paymentsCover(payments: Payment[], total: number): boolean {
-  return payments.reduce((s, p) => s + p.amount, 0) >= total - 0.001;
+  return round2(payments.reduce((s, p) => s + p.amount, 0)) >= round2(total) - 0.001;
 }
 export function changeDue(payments: Payment[], total: number): number {
-  return Math.max(0, payments.reduce((s, p) => s + p.amount, 0) - total);
+  return Math.max(0, round2(payments.reduce((s, p) => s + p.amount, 0) - total));
 }
 export function lowStock(products: Product[]): Product[] {
   return products.filter((p) => p.stock <= p.reorderAt);
@@ -121,16 +123,16 @@ export function expectedCash(shift: Shift, sales: Sale[]): number {
   const cash = sales
     .filter((s) => s.at >= shift.openedAt)
     .reduce((sum, s) => sum + s.payments.filter((p) => p.method === 'cash').reduce((a, p) => a + p.amount, 0), 0);
-  return shift.openingCash + cash;
+  return round2(shift.openingCash + cash);
 }
 export function daySummary(sales: Sale[], dayISO: string) {
   const todays = sales.filter((s) => s.at.slice(0, 10) === dayISO);
   const byMethod = { cash: 0, transfer: 0, card: 0, credit: 0 } as Record<Payment['method'], number>;
-  for (const s of todays) for (const p of s.payments) byMethod[p.method] += p.amount;
+  for (const s of todays) for (const p of s.payments) byMethod[p.method] = round2(byMethod[p.method] + p.amount);
   return {
     count: todays.length,
-    revenue: todays.reduce((a, s) => a + s.total, 0),
-    profit: todays.reduce((a, s) => a + s.profit, 0),
+    revenue: round2(todays.reduce((a, s) => a + s.total, 0)),
+    profit: round2(todays.reduce((a, s) => a + s.profit, 0)),
     byMethod,
   };
 }
@@ -149,7 +151,8 @@ export function ownerSummaryMessage(summary: ReturnType<typeof daySummary>, opts
   ].join('\n');
 }
 export function whatsappLink(phone: string, message: string): string {
-  const digits = phone.replace(/[^0-9]/g, '').replace(/^0/, '234');
+  const raw = phone.replace(/[^0-9]/g, '');
+  const digits = raw.startsWith('0') ? '234' + raw.slice(1) : raw;
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 /** Thermal receipt as fixed-width plain text (58mm = 32 cols, 80mm = 48 cols).
