@@ -5,32 +5,36 @@ import {
   ownerSummaryMessage, paymentsCover, thermalReceiptText, whatsappLink, TAX, DEFAULT_CURRENCY, DEFAULT_COUNTRY,
   type CartLine, type Currency, type Customer, type Payment, type Product, type Sale, type Shift, type Staff,
 } from './lib';
-import { SEED_CUSTOMERS, SEED_PRODUCTS, SEED_SALES, STAFF } from './seed';
+import { STAFF, demoStore, deleteSampleData, emptyStore, hasSampleData, sampleCounts, type StoreDB } from './seed';
+import {
+  authenticate, clearSession, createAccount, loadAccount, loadSession, saveAccount, saveSession,
+  validateSignup, type Account, type SignupInput,
+} from './auth';
 import { enqueue, flushQueue, loadQueue, queuedCount, SimulatedServerAdapter, type SyncEvent } from './sync';
 
 // Offline-first data layer: everything on-device, checkout never waits for
 // network. Mutations also enqueue sync events (src/sync.ts) that flush to
 // the server adapter when online. Desktop swaps localStorage for SQLite
 // behind this same API; mobile keeps it via Capacitor/PWA.
-interface DB { products: Product[]; customers: Customer[]; sales: Sale[]; shift: Shift | null; shifts: Shift[] }
-const KEY = 'selos-v1-db';
+type DB = StoreDB;
+// v2 key: US-store-scale USD demo reseeds cleanly instead of migrating the old
+// NGN-scale demo. An emptied store stays empty — seed products are never
+// silently re-added (sample data is deletable, Sam 2026-12-28).
+const KEY = 'selos-v2-db';
 function loadDB(): DB {
   try {
-    const raw = localStorage.getItem(KEY) ?? localStorage.getItem('selos-v0-db');
+    const raw = localStorage.getItem(KEY);
     if (raw) {
       const db = JSON.parse(raw) as DB;
-      // migrate V0 saves: add weighed seed products if missing
-      for (const p of SEED_PRODUCTS) if (!db.products.find((x) => x.id === p.id)) db.products.push(p);
-      return db;
+      if (db && Array.isArray(db.products) && db.meta) return db;
     }
   } catch { /* seed */ }
-  return { products: SEED_PRODUCTS, customers: SEED_CUSTOMERS, sales: SEED_SALES, shift: null, shifts: [] };
+  return demoStore();
 }
 
-type Screen = 'home' | 'pos' | 'inventory' | 'credit' | 'reports' | 'shift';
+type Screen = 'home' | 'pos' | 'inventory' | 'credit' | 'reports' | 'shift' | 'settings';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const today = () => new Date().toISOString().slice(0, 10);
-const SHOP = 'Demo Supermarket';
 
 // Inline SVG icons (stroke, human-drawn feel) — no emoji UI.
 const I = {
@@ -45,6 +49,7 @@ const I = {
   bell: <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 10-12 0c0 6-2 7-2 7h16s-2-1-2-7M10 20a2.2 2.2 0 004 0" /></svg>,
   search: <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>,
   help: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3A2.6 2.6 0 1112 12.4V14M12 17.2v.1" /></svg>,
+  gear: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></svg>,
 };
 const CAT_COLOURS: Record<string, string> = {
   Food: '#1E7A46', Drinks: '#2563EB', Dairy: '#B7791F', Bakery: '#C2410C',
@@ -57,12 +62,22 @@ const CAT_TINT: Record<string, string> = {
 };
 const monogram = (name: string) => name.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
+type AuthView = 'login' | 'signup' | 'onboarding' | 'pin';
 export default function App() {
   const [db, setDbState] = useState<DB>(loadDB);
+  const [account, setAccount] = useState<Account | null>(loadAccount);
+  const [authView, setAuthView] = useState<AuthView>(() => {
+    const q = new URLSearchParams(location.search);
+    const forced = q.get('auth');
+    if (forced === 'login' || forced === 'signup' || forced === 'pin') return forced;
+    const acct = loadAccount();
+    if (acct && loadSession() === acct.email) return 'pin'; // signed in: staff PIN unlock
+    return acct ? 'login' : 'signup';
+  });
   const [user, setUser] = useState<Staff | null>(null);
   const [screen, setScreen] = useState<Screen>('home');
-  const [currency, setCurrency] = useState<Currency>(DEFAULT_CURRENCY);
-  const [country, setCountry] = useState<keyof typeof TAX>(DEFAULT_COUNTRY);
+  const [currency, setCurrency] = useState<Currency>(() => loadAccount()?.currency ?? DEFAULT_CURRENCY);
+  const [country, setCountry] = useState<keyof typeof TAX>(() => loadAccount()?.country ?? DEFAULT_COUNTRY);
   const [online, setOnline] = useState(navigator.onLine);
   const [toast, setToast] = useState('');
   const [queue, setQueue] = useState<SyncEvent[]>(loadQueue);
@@ -84,13 +99,13 @@ export default function App() {
     if (scr) setScreen(scr);
     // ?proof=1 — design-proof state: shift open so the till reads live.
     if (q.get('proof')) setDbState((d) => d.shift ? d : {
-      ...d, shift: { id: 'proof-shift', staff: 'Sam (Owner)', openedAt: new Date().toISOString(), openingCash: 20000 },
+      ...d, shift: { id: 'proof-shift', staff: 'Sam (Owner)', openedAt: new Date().toISOString(), openingCash: 200 },
     });
   }, []);
   // keyboard: F1..F5 switch tabs like a real till
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      const map: Record<string, Screen> = { F1: 'home', F2: 'pos', F3: 'inventory', F4: 'credit', F5: 'reports', F6: 'shift' };
+      const map: Record<string, Screen> = { F1: 'home', F2: 'pos', F3: 'inventory', F4: 'credit', F5: 'reports', F6: 'shift', F7: 'settings' };
       if (map[e.key]) { e.preventDefault(); setScreen(map[e.key]); }
     };
     window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
@@ -112,14 +127,50 @@ export default function App() {
   const record = (entity: Parameters<typeof enqueue>[0], op: Parameters<typeof enqueue>[1], id: string, payload: unknown) =>
     setQueue(enqueue(entity, op, id, payload));
 
-  if (!user) return <Login onLogin={setUser} />;
+  const shop = db.meta.shopName;
+  const staff: Staff[] = account
+    ? [{ id: 's1', name: `${account.ownerName} (Owner)`, role: 'owner', pin: '1234' }, ...STAFF.slice(1)]
+    : STAFF;
+  const handleSignup = (input: SignupInput): string | null => {
+    const err = validateSignup(input);
+    if (err) return err;
+    const acct = createAccount(input);
+    saveAccount(acct); setAccount(acct);
+    setCurrency(acct.currency); setCountry(acct.country);
+    setAuthView('onboarding');
+    return null;
+  };
+  const handleOnboarding = (choice: 'demo' | 'empty') => {
+    if (!account) return;
+    setDbState(choice === 'demo' ? demoStore(account.businessName) : emptyStore(account.businessName));
+    saveSession(account.email);
+    setAuthView('pin');
+  };
+  const handleLogin = (email: string, password: string): string | null => {
+    if (!account) return 'No account on this device yet — create one first.';
+    if (!authenticate(account, email, password)) return 'Wrong email or password — try again.';
+    saveSession(account.email);
+    setCurrency(account.currency); setCountry(account.country);
+    setAuthView('pin');
+    return null;
+  };
+  const openDemo = () => { if (!hasSampleData(db) && db.products.length === 0) setDbState(demoStore()); setAuthView('pin'); };
+  const signOut = () => { clearSession(); setUser(null); setScreen('home'); setAuthView(account ? 'login' : 'signup'); };
+
+  if (!user) {
+    if (authView === 'signup') return <Signup onSignup={handleSignup} goLogin={() => setAuthView('login')} openDemo={openDemo} />;
+    if (authView === 'login') return <LoginPage account={account} onLogin={handleLogin} goSignup={() => setAuthView('signup')} openDemo={openDemo} />;
+    if (authView === 'onboarding' && account) return <Onboarding account={account} onChoose={handleOnboarding} />;
+    return <PinLogin staff={staff} shop={shop} account={account} onLogin={setUser} signOut={signOut} />;
+  }
 
   const tabs: [Screen, string, ReactNode][] = [
     ['home', 'Dashboard', I.home], ['pos', 'Till', I.till], ['inventory', 'Stock', I.box],
     ['credit', 'Credit', I.book], ['reports', 'Reports', I.chart], ['shift', 'Shift', I.clock],
+    ['settings', 'Settings', I.gear],
   ];
 
-  const titles: Record<Screen, string> = { home: 'Dashboard', pos: 'Till', inventory: 'Stock', credit: 'Credit book', reports: 'Reports', shift: 'Shift & drawer' };
+  const titles: Record<Screen, string> = { home: 'Dashboard', pos: 'Till', inventory: 'Stock', credit: 'Credit book', reports: 'Reports', shift: 'Shift & drawer', settings: 'Settings' };
   const dateLabel = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
   return (
@@ -136,8 +187,8 @@ export default function App() {
           ))}
         </nav>
         <div className="rail-foot">
-          <button className="rail-item" title="Help" aria-label="Help" onClick={() => flash('Help: F1 Dashboard · F2 Till · F3 Stock · F4 Credit · F5 Reports · F6 Shift')}>{I.help}</button>
-          <button className="rail-item" title="Lock till" aria-label="Lock till" onClick={() => setUser(null)}>{I.lock}</button>
+          <button className="rail-item" title="Help" aria-label="Help" onClick={() => flash('Help: F1 Dashboard · F2 Till · F3 Stock · F4 Credit · F5 Reports · F6 Shift · F7 Settings')}>{I.help}</button>
+          <button className="rail-item" title="Lock till" aria-label="Lock till" onClick={() => { setUser(null); setAuthView('pin'); }}>{I.lock}</button>
         </div>
       </aside>
 
@@ -145,7 +196,7 @@ export default function App() {
         <header className="topbar">
           <div className="brand">
             <span className="brand-mark">S</span>
-            <span className="brand-stack"><small>{SHOP} · {titles[screen]}</small><span className="brand-name">selos</span></span>
+            <span className="brand-stack"><small>{shop} · {titles[screen]}</small><span className="brand-name">selos</span></span>
           </div>
           <div className="top-tools">
             <span className={db.shift ? 'chip ok' : 'chip warn'}>{db.shift ? `Shift · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</span>
@@ -173,22 +224,29 @@ export default function App() {
         </header>
 
         <main>
-          {screen === 'home' && <Dashboard db={db} user={user} m={m} summary={summary} alerts={alerts}
+          {screen === 'home' && <Dashboard db={db} user={user} staff={staff} m={m} summary={summary} alerts={alerts}
             pending={pending} online={online} onSync={syncNow} go={setScreen} dateLabel={dateLabel} />}
-          {screen === 'pos' && <Pos db={db} setDb={setDb} user={user} m={m} currency={currency} country={country} flash={flash} record={record} goShift={() => setScreen('shift')} />}
+          {screen === 'pos' && <Pos db={db} setDb={setDb} user={user} staff={staff} shop={shop} m={m} currency={currency} country={country} flash={flash} record={record} goShift={() => setScreen('shift')} goInventory={() => setScreen('inventory')} />}
           {screen === 'inventory' && <Inventory db={db} setDb={setDb} m={m} user={user} flash={flash} record={record} />}
-          {screen === 'credit' && <Credit db={db} setDb={setDb} m={m} flash={flash} record={record} />}
+          {screen === 'credit' && <Credit db={db} setDb={setDb} shop={shop} m={m} flash={flash} record={record} />}
           {screen === 'reports' && (user.role === 'owner'
-            ? <Reports db={db} m={m} currency={currency} summary={summary} pending={pending} onSync={syncNow} />
+            ? <Reports db={db} shop={shop} m={m} currency={currency} summary={summary} pending={pending} onSync={syncNow} />
             : <div><PageHead title="Reports" sub="Owner only." /><section className="dash-card locked-card">
                 <span className="locked-icon">{I.lock}</span>
                 <h2>Reports are locked for cashier accounts</h2>
                 <p className="muted">Revenue and profit stay with the owner. Ask the owner to log in with their PIN.</p>
               </section></div>)}
           {screen === 'shift' && <ShiftScreen db={db} setDb={setDb} user={user} m={m} flash={flash} record={record} />}
+          {screen === 'settings' && (user.role === 'owner'
+            ? <Settings db={db} setDbState={setDbState} account={account} user={user} flash={flash} signOut={signOut} go={setScreen} />
+            : <div><PageHead title="Settings" sub="Owner only." /><section className="dash-card locked-card">
+                <span className="locked-icon">{I.lock}</span>
+                <h2>Settings are locked for cashier accounts</h2>
+                <p className="muted">Sample data, account and store controls stay with the owner.</p>
+              </section></div>)}
           <footer className="foot">
             <span>Selos · offline-first · desktop + mobile · Nigeria &amp; international</span>
-            <button className="quiet" onClick={() => { localStorage.removeItem(KEY); setDbState(loadDB()); flash('Demo data reset'); }}>Reset demo data</button>
+            <button className="quiet" onClick={() => setScreen('settings')}>Store settings</button>
           </footer>
         </main>
       </div>
@@ -197,8 +255,8 @@ export default function App() {
   );
 }
 
-function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, dateLabel }: {
-  db: DB; user: Staff; m: (n: number) => string; summary: ReturnType<typeof daySummary>;
+function Dashboard({ db, user, staff, m, summary, alerts, pending, online, onSync, go, dateLabel }: {
+  db: DB; user: Staff; staff: Staff[]; m: (n: number) => string; summary: ReturnType<typeof daySummary>;
   alerts: number; pending: number; online: boolean; onSync: () => void;
   go: (s: Screen) => void; dateLabel: string;
 }) {
@@ -206,7 +264,7 @@ function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, 
   const low = lowStock(db.products); const exp = expiringSoon(db.products);
   const owed = db.customers.reduce((a, c) => a + c.balance, 0);
   const margin = summary.revenue ? Math.round((summary.profit / summary.revenue) * 100) : 0;
-  const avgBasket = summary.count ? Math.round(summary.revenue / summary.count) : 0;
+  const avgBasket = summary.count ? summary.revenue / summary.count : 0;
   // Hourly sales bars for today (8:00–19:00)
   const hours = Array.from({ length: 12 }, (_, i) => 8 + i);
   const hourly = hours.map((h) => db.sales
@@ -226,7 +284,7 @@ function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, 
           <p>See and control your shop here. {dateLabel}.</p>
         </div>
         <div className="staff-strip" aria-label="Staff on till">
-          {STAFF.map((st) => (
+          {staff.map((st) => (
             <span key={st.id} className={st.id === user.id ? 'staff-avatar active' : 'staff-avatar'} title={`${st.name} · ${st.role}`}>
               {monogram(st.name)}
             </span>
@@ -235,6 +293,19 @@ function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, 
         </div>
       </div>
 
+      {db.products.length === 0 && (
+        <section className="dash-card empty-state">
+          <span className="locked-icon">{I.box}</span>
+          <div>
+            <h2>Your store is empty and ready</h2>
+            <p>Add your first products to start selling, or restore the sample store to explore Selos with demo data.</p>
+          </div>
+          <div className="row">
+            <button className="amber-btn" onClick={() => go('inventory')}>Add products</button>
+            <button onClick={() => go('settings')}>Restore demo data</button>
+          </div>
+        </section>
+      )}
       <div className="dash-grid">
         <section className="dash-card stats-card">
           <div className="dash-card-head"><h2>Sales statistics</h2><span className="muted">Today</span></div>
@@ -260,7 +331,8 @@ function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, 
           <ul className="feature-list">
             {low.slice(0, 3).map((p) => <li key={p.id}>{p.name} — {p.stock} left</li>)}
             {exp.slice(0, 2).map((p) => <li key={p.id}>{p.name} — expires {new Date(p.expiry + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</li>)}
-            {alerts === 0 && <li>Everything stocked and fresh.</li>}
+            {db.products.length === 0 && <li>No products yet — add stock to see alerts here.</li>}
+            {db.products.length > 0 && alerts === 0 && <li>Everything stocked and fresh.</li>}
           </ul>
           <button className="feature-btn" onClick={() => go('inventory')}>View stock</button>
         </section>
@@ -294,15 +366,15 @@ function Dashboard({ db, user, m, summary, alerts, pending, online, onSync, go, 
               <b className="num">{m(sale.total)}</b>
             </div>
           ))}
-          {db.sales.length === 0 && <p className="muted">No sales yet today.</p>}
+          {db.sales.length === 0 && <p className="muted pad">No sales yet. Your first sale will appear here the moment the till rings.</p>}
         </section>
 
         <div className="dash-side">
           <section className="dash-card mix-card">
             <div className="dash-card-head"><h2>Payment mix</h2></div>
             <div className="mix-pcts">
-              <div><b className="num">{Math.round((summary.byMethod.cash / mixTotal) * 100)}%</b><span>Cash</span></div>
-              <div><b className="num">{Math.round(((mixTotal - summary.byMethod.cash) / mixTotal) * 100)}%</b><span>Digital + credit</span></div>
+              <div><b className="num">{summary.revenue ? Math.round((summary.byMethod.cash / mixTotal) * 100) : 0}%</b><span>Cash</span></div>
+              <div><b className="num">{summary.revenue ? Math.round(((mixTotal - summary.byMethod.cash) / mixTotal) * 100) : 0}%</b><span>Digital + credit</span></div>
             </div>
             <div className="mix-bar">
               {mix.filter((x) => x.v > 0).map((x) => (
@@ -337,12 +409,7 @@ function PageHead({ title, sub, children }: { title: string; sub: string; childr
   );
 }
 
-function Login({ onLogin }: { onLogin: (s: Staff) => void }) {
-  const [pin, setPin] = useState(''); const [err, setErr] = useState('');
-  const tryPin = (p: string) => {
-    const staff = STAFF.find((s) => s.pin === p);
-    if (staff) onLogin(staff); else { setErr('Wrong PIN — try again'); setPin(''); }
-  };
+function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="login">
       <div className="login-shell">
@@ -358,39 +425,299 @@ function Login({ onLogin }: { onLogin: (s: Staff) => void }) {
             <div><b>Every dollar</b><span>Shift reconciliation</span></div>
           </div>
         </section>
-        <section className="login-card">
-          <h2>Welcome back</h2>
-          <p className="login-sub">Enter your staff PIN to open the till.</p>
-          <div className="pin-dots" aria-label="PIN entry">
-            {[0, 1, 2, 3].map((i) => <span key={i} className={pin.length > i ? 'pin-dot filled' : 'pin-dot'} />)}
-          </div>
-          <div className="pin-pad">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '✓'].map((k) => (
-              <button key={k} aria-label={k === 'C' ? 'Clear PIN' : k === '✓' ? 'Confirm PIN' : `PIN digit ${k}`} onClick={() => {
-                if (k === 'C') setPin('');
-                else if (k === '✓') tryPin(pin);
-                else if (pin.length < 4) { const p = pin + k; setPin(p); if (p.length === 4) tryPin(p); }
-              }}>{k}</button>
-            ))}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const COUNTRY_CURRENCY: Record<Account['country'], Currency> = { US: 'USD', NG: 'NGN', GB: 'GBP' };
+
+function Signup({ onSignup, goLogin, openDemo }: {
+  onSignup: (input: SignupInput) => string | null; goLogin: () => void; openDemo: () => void;
+}) {
+  const [form, setForm] = useState<SignupInput>({
+    businessName: '', ownerName: '', email: '', password: '', country: 'US', currency: 'USD',
+  });
+  const [err, setErr] = useState('');
+  const set = (patch: Partial<SignupInput>) => setForm((f) => ({ ...f, ...patch }));
+  return (
+    <AuthShell>
+      <section className="login-card auth-card">
+        <h2>Create your store</h2>
+        <p className="login-sub">Set up Selos for your business in under a minute.</p>
+        <form className="auth-form" onSubmit={(e) => { e.preventDefault(); setErr(onSignup(form) ?? ''); }}>
+          <label>Business name
+            <input autoFocus autoComplete="organization" placeholder="e.g. Sam's Market" value={form.businessName}
+              onChange={(e) => set({ businessName: e.target.value })} />
+          </label>
+          <label>Your name
+            <input autoComplete="name" placeholder="Owner name" value={form.ownerName}
+              onChange={(e) => set({ ownerName: e.target.value })} />
+          </label>
+          <label>Email
+            <input type="email" autoComplete="email" placeholder="you@business.com" value={form.email}
+              onChange={(e) => set({ email: e.target.value })} />
+          </label>
+          <label>Password
+            <input type="password" autoComplete="new-password" placeholder="At least 8 characters" value={form.password}
+              onChange={(e) => set({ password: e.target.value })} />
+          </label>
+          <div className="form-2col">
+            <label>Country
+              <select value={form.country} onChange={(e) => {
+                const country = e.target.value as Account['country'];
+                set({ country, currency: COUNTRY_CURRENCY[country] });
+              }}>
+                <option value="US">United States</option>
+                <option value="NG">Nigeria</option>
+                <option value="GB">United Kingdom</option>
+              </select>
+            </label>
+            <label>Currency
+              <select value={form.currency} onChange={(e) => set({ currency: e.target.value as Currency })}>
+                <option value="USD">$ USD</option>
+                <option value="NGN">₦ NGN</option>
+                <option value="GBP">£ GBP</option>
+              </select>
+            </label>
           </div>
           {err && <div className="err" role="alert">{err}</div>}
-          <div className="demo-pins">
-            <span>Demo PINs</span>
-            <span>Owner <b className="num">1234</b></span>
-            <span>Adaeze <b className="num">1111</b></span>
-            <span>Tunde <b className="num">2222</b></span>
-          </div>
-        </section>
+          <button className="amber-btn full big-btn" type="submit">Create store</button>
+        </form>
+        <p className="auth-switch">Already have a store? <button className="quiet" onClick={goLogin}>Log in</button></p>
+        <button className="quiet" onClick={openDemo}>Just exploring? Open the demo store</button>
+        <p className="muted small auth-note">Demo build: your account is stored only on this device until Selos hosting is connected.</p>
+      </section>
+    </AuthShell>
+  );
+}
+
+function LoginPage({ account, onLogin, goSignup, openDemo }: {
+  account: Account | null; onLogin: (email: string, password: string) => string | null;
+  goSignup: () => void; openDemo: () => void;
+}) {
+  const [email, setEmail] = useState(account?.email ?? '');
+  const [password, setPassword] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <AuthShell>
+      <section className="login-card auth-card">
+        <h2>Welcome back</h2>
+        <p className="login-sub">{account ? `Log in to ${account.businessName}, then unlock the till with your staff PIN.` : 'Log in to your store, then unlock the till with your staff PIN.'}</p>
+        <form className="auth-form" onSubmit={(e) => { e.preventDefault(); setErr(onLogin(email, password) ?? ''); }}>
+          <label>Email
+            <input autoFocus type="email" autoComplete="email" placeholder="you@business.com" value={email}
+              onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label>Password
+            <input type="password" autoComplete="current-password" placeholder="Your password" value={password}
+              onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          {err && <div className="err" role="alert">{err}</div>}
+          <button className="amber-btn full big-btn" type="submit">Log in</button>
+        </form>
+        <p className="auth-switch">New to Selos? <button className="quiet" onClick={goSignup}>Create your store</button></p>
+        <button className="quiet" onClick={openDemo}>Just exploring? Open the demo store</button>
+        <p className="muted small auth-note">Demo build: accounts live only on this device until Selos hosting is connected.</p>
+      </section>
+    </AuthShell>
+  );
+}
+
+function Onboarding({ account, onChoose }: { account: Account; onChoose: (choice: 'demo' | 'empty') => void }) {
+  const [choice, setChoice] = useState<'demo' | 'empty'>('demo');
+  return (
+    <AuthShell>
+      <section className="login-card auth-card onboarding">
+        <span className="eyebrow">Store created</span>
+        <h2>Welcome, {account.ownerName.split(' ')[0]}</h2>
+        <p className="login-sub"><b>{account.businessName}</b> is set to {account.country} · {account.currency}. How do you want to start?</p>
+        <div className="choice-grid" role="radiogroup" aria-label="Starting data">
+          <button type="button" role="radio" aria-checked={choice === 'demo'}
+            className={choice === 'demo' ? 'choice-card active' : 'choice-card'} onClick={() => setChoice('demo')}>
+            <b>Start with demo data</b>
+            <span>Sample products, customers and a morning of sales at US-store scale. Explore everything — delete the samples any time in Settings.</span>
+          </button>
+          <button type="button" role="radio" aria-checked={choice === 'empty'}
+            className={choice === 'empty' ? 'choice-card active' : 'choice-card'} onClick={() => setChoice('empty')}>
+            <b>Start with an empty store</b>
+            <span>A clean till with no products or sales. Add your own stock and start selling your way.</span>
+          </button>
+        </div>
+        <button className="amber-btn full big-btn" onClick={() => onChoose(choice)}>
+          Continue to staff PIN
+        </button>
+        <p className="muted small auth-note">Your owner PIN is <b className="num">1234</b> in this demo build. Cashier PINs: Adaeze 1111 · Tunde 2222.</p>
+      </section>
+    </AuthShell>
+  );
+}
+
+function PinLogin({ staff, shop, account, onLogin, signOut }: {
+  staff: Staff[]; shop: string; account: Account | null;
+  onLogin: (s: Staff) => void; signOut: () => void;
+}) {
+  const [pin, setPin] = useState(''); const [err, setErr] = useState('');
+  const tryPin = (p: string) => {
+    const member = staff.find((s) => s.pin === p);
+    if (member) onLogin(member); else { setErr('Wrong PIN — try again'); setPin(''); }
+  };
+  return (
+    <AuthShell>
+      <section className="login-card">
+        <h2>{shop}</h2>
+        <p className="login-sub">Enter your staff PIN to open the till.</p>
+        <div className="pin-dots" aria-label="PIN entry">
+          {[0, 1, 2, 3].map((i) => <span key={i} className={pin.length > i ? 'pin-dot filled' : 'pin-dot'} />)}
+        </div>
+        <div className="pin-pad">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '✓'].map((k) => (
+            <button key={k} aria-label={k === 'C' ? 'Clear PIN' : k === '✓' ? 'Confirm PIN' : `PIN digit ${k}`} onClick={() => {
+              if (k === 'C') setPin('');
+              else if (k === '✓') tryPin(pin);
+              else if (pin.length < 4) { const p = pin + k; setPin(p); if (p.length === 4) tryPin(p); }
+            }}>{k}</button>
+          ))}
+        </div>
+        {err && <div className="err" role="alert">{err}</div>}
+        <div className="demo-pins">
+          <span>Demo PINs</span>
+          {staff.map((s) => (
+            <span key={s.id}>{s.name.replace(/\(.*?\)/g, '').split('—')[0].trim()} <b className="num">{s.pin}</b></span>
+          ))}
+        </div>
+        {account && <button className="quiet" onClick={signOut}>Sign out of {account.businessName}</button>}
+      </section>
+    </AuthShell>
+  );
+}
+
+function Settings({ db, setDbState, account, user, flash, signOut, go }: {
+  db: DB; setDbState: (d: DB) => void; account: Account | null; user: Staff;
+  flash: (t: string) => void; signOut: () => void; go: (s: Screen) => void;
+}) {
+  const [confirm, setConfirm] = useState<null | 'delete' | 'restore'>(null);
+  const [typed, setTyped] = useState('');
+  const counts = sampleCounts(db);
+  const hasSample = hasSampleData(db);
+  const close = () => { setConfirm(null); setTyped(''); };
+  return (
+    <div>
+      <PageHead title="Settings" sub="Your store, your data. Sample data is yours to delete whenever you are ready for real trading.">
+        <span className="head-chip amber"><b>{db.meta.mode === 'demo' ? 'Demo data' : db.meta.mode === 'empty' ? 'Empty store' : 'Your data'}</b></span>
+      </PageHead>
+      <div className="split wide-left">
+        <div className="stack">
+          <section className="dash-card list-card">
+            <div className="dash-card-head"><h2>Sample data</h2><span className="muted">Owner only</span></div>
+            {hasSample ? (
+              <>
+                <p className="lead">This store still contains Selos sample records:
+                  <b> {counts.products} products · {counts.customers} customers · {counts.sales} sales</b>.
+                  Deleting removes only those sample records — anything you added yourself stays.</p>
+                <div className="row form-actions">
+                  <button className="danger-btn" onClick={() => setConfirm('delete')}>Delete sample data</button>
+                  <button onClick={() => go('inventory')}>Review products first</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="lead">No sample data in this store. {db.products.length === 0
+                  ? 'It is clean and empty — add your first products to start selling.'
+                  : 'Everything here is your own data.'}</p>
+                <div className="row form-actions">
+                  {db.products.length === 0 && <button className="amber-btn" onClick={() => go('inventory')}>Add products</button>}
+                  <button onClick={() => setConfirm('restore')}>Restore demo data</button>
+                </div>
+              </>
+            )}
+            {hasSample && (
+              <p className="muted">Want a fresh demo instead? <button className="quiet" onClick={() => setConfirm('restore')}>Restore demo data</button> replaces the whole store.</p>
+            )}
+          </section>
+          <section className="dash-card list-card">
+            <div className="dash-card-head"><h2>Store</h2></div>
+            <div className="settings-rows">
+              <div><span>Business</span><b>{db.meta.shopName}</b></div>
+              <div><span>Products</span><b className="num">{db.products.length}</b></div>
+              <div><span>Customers</span><b className="num">{db.customers.length}</b></div>
+              <div><span>Sales recorded</span><b className="num">{db.sales.length}</b></div>
+            </div>
+          </section>
+        </div>
+        <div className="stack">
+          <section className="dash-card form-card">
+            <div className="dash-card-head"><h2>Account</h2></div>
+            {account ? (
+              <>
+                <div className="settings-rows">
+                  <div><span>Owner</span><b>{account.ownerName}</b></div>
+                  <div><span>Email</span><b>{account.email}</b></div>
+                  <div><span>Country · currency</span><b>{account.country} · {account.currency}</b></div>
+                  <div><span>Signed in as</span><b>{user.name}</b></div>
+                </div>
+                <button className="ink-btn full-btn" onClick={signOut}>Sign out</button>
+              </>
+            ) : (
+              <>
+                <p className="lead">You are exploring the demo store without an account. Create your store to set your business name, country and currency.</p>
+                <button className="amber-btn full" onClick={signOut}>Create your store</button>
+              </>
+            )}
+            <p className="muted">Demo build: accounts are stored only on this device. Real sign-in, email verification and cloud sync arrive with Selos hosting.</p>
+          </section>
+          <section className="dash-card dark-card why-card">
+            <div>
+              <h2>Your data stays yours</h2>
+              <p>Selos is offline-first: sales, stock and credit live on this till and sync when you choose. Deleting samples never touches records you created.</p>
+            </div>
+          </section>
+        </div>
       </div>
+      {confirm && (
+        <div className="modal" onClick={close}>
+          <div className="dialog confirm-dialog" role="dialog" aria-label={confirm === 'delete' ? 'Delete sample data' : 'Restore demo data'}
+            onClick={(e) => e.stopPropagation()}>
+            <span className="locked-icon">{I.lock}</span>
+            <h2>{confirm === 'delete' ? 'Delete sample data?' : 'Restore demo data?'}</h2>
+            <p className="muted">{confirm === 'delete'
+              ? `This removes ${counts.products} sample products, ${counts.customers} sample customers and ${counts.sales} sample sales. Records you added yourself are kept. This cannot be undone.`
+              : 'This replaces everything in the store — products, customers and sales — with a fresh sample store. This cannot be undone.'}</p>
+            <label>Type {confirm === 'delete' ? 'DELETE' : 'RESTORE'} to confirm
+              <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)}
+                placeholder={confirm === 'delete' ? 'DELETE' : 'RESTORE'} aria-label="Type to confirm" />
+            </label>
+            <div className="row">
+              <button className={confirm === 'delete' ? 'danger-btn' : 'amber-btn'}
+                disabled={typed !== (confirm === 'delete' ? 'DELETE' : 'RESTORE')}
+                onClick={() => {
+                  if (confirm === 'delete') {
+                    setDbState(deleteSampleData(db));
+                    flash('Sample data deleted — your store is clean');
+                  } else {
+                    setDbState(demoStore(account?.businessName ?? db.meta.shopName));
+                    flash('Demo data restored');
+                  }
+                  close();
+                }}>
+                {confirm === 'delete' ? 'Delete sample data' : 'Restore demo data'}
+              </button>
+              <button onClick={close}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 type RecordFn = (e: 'sale' | 'product' | 'customer' | 'shift', op: 'create' | 'update' | 'delete', id: string, payload: unknown) => void;
 
-function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: {
-  db: DB; setDb: (f: (d: DB) => DB) => void; user: Staff; m: (n: number) => string; currency: Currency;
-  country: keyof typeof TAX; flash: (t: string) => void; record: RecordFn; goShift: () => void;
+function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record, goShift, goInventory }: {
+  db: DB; setDb: (f: (d: DB) => DB) => void; user: Staff; staff: Staff[]; shop: string;
+  m: (n: number) => string; currency: Currency;
+  country: keyof typeof TAX; flash: (t: string) => void; record: RecordFn; goShift: () => void; goInventory: () => void;
 }) {
   const proof = typeof location !== 'undefined' && new URLSearchParams(location.search).get('proof');
   const [query, setQuery] = useState('');
@@ -400,7 +727,7 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
     { productId: 'p6', qty: 4, unit: 'piece' }, { productId: 'p8', qty: 1, unit: 'piece' },
   ] : []);
   const [pay, setPay] = useState<Record<Payment['method'], string>>(
-    proof ? { cash: '10000', transfer: '', card: '', credit: '' } : { cash: '', transfer: '', card: '', credit: '' });
+    proof ? { cash: '30', transfer: '', card: '', credit: '' } : { cash: '', transfer: '', card: '', credit: '' });
   const [payOpen, setPayOpen] = useState(!!proof);
   const [method, setMethod] = useState<Payment['method']>('cash');
   const [customerId, setCustomerId] = useState('');
@@ -433,7 +760,7 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
   const scan = () => {
     const p = db.products.find((x) => x.barcode === query.trim());
     if (p) { add(p, p.weighed ? 'kg' : 'piece', p.weighed ? 0.5 : 1); setQuery(''); flash(`Scanned: ${p.name}`); }
-    else flash('No product with that barcode — try 615600026001');
+    else flash(db.products.length ? `No product with that barcode — try ${db.products[0].barcode}` : 'No products yet — add stock first');
   };
   const guard = (label: string, action: () => void) => {
     if (user.role === 'owner') action();
@@ -468,13 +795,14 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
 
   const paidTotal = payments.reduce((a, p) => a + p.amount, 0);
   const remaining = Math.max(0, total - paidTotal);
-  const quickChips = [...new Set([total, Math.ceil(total / 500) * 500, Math.ceil(total / 1000) * 1000,
-    Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000])].filter((v) => v >= total && v > 0).slice(0, 4);
+  const quickChips = [...new Set([total, Math.ceil(total), Math.ceil(total / 5) * 5,
+    Math.ceil(total / 10) * 10, Math.ceil(total / 20) * 20])].filter((v) => v >= total && v > 0).slice(0, 4);
   const numpad = (k: string) => {
     const cur = pay[method];
     if (k === '⌫') setPay({ ...pay, [method]: cur.slice(0, -1) });
     else if (k === 'C') setPay({ ...pay, [method]: '' });
-    else setPay({ ...pay, [method]: (cur === '0' ? '' : cur) + k });
+    else if (k === '.' && cur.includes('.')) return;
+    else setPay({ ...pay, [method]: (cur === '0' && k !== '.' ? '' : cur) + k });
   };
   const methodLabel = (mm: Payment['method']) => mm === 'credit' ? 'Credit' : mm[0].toUpperCase() + mm.slice(1);
 
@@ -517,7 +845,13 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
               </article>
             );
           })}
-          {visible.length === 0 && <p className="muted">No products match “{query}”.</p>}
+          {visible.length === 0 && (db.products.length === 0 ? (
+            <div className="empty-inline">
+              <b>No products yet</b>
+              <p>Add your first products in Stock, then come back and ring your first sale.</p>
+              <button className="amber-btn" onClick={goInventory}>Add products</button>
+            </div>
+          ) : <p className="muted">No products match “{query}”.</p>)}
         </div>
       </section>
 
@@ -629,7 +963,7 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
                   <button className="quick-chip" onClick={() => setPay({ ...pay, [method]: String(Math.max(0, total - payments.filter((p) => p.method !== method).reduce((a, p) => a + p.amount, 0))) })}>Exact</button>
                 </div>
                 <div className="numpad">
-                  {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => (
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '.'].map((k) => (
                     <button key={k} onClick={() => numpad(k)}>{k}</button>
                   ))}
                 </div>
@@ -653,23 +987,23 @@ function Pos({ db, setDb, user, m, currency, country, flash, record, goShift }: 
               onChange={(e) => setManagerPin(e.target.value)} />
             <div className="row">
               <button className="amber-btn" onClick={() => {
-                if (managerPinOk(STAFF, managerPin)) { const a = approval.action; setApproval(null); a(); }
+                if (managerPinOk(staff, managerPin)) { const a = approval.action; setApproval(null); a(); }
                 else flash('Wrong manager PIN');
               }}>Approve</button>
               <button onClick={() => setApproval(null)}>Cancel</button>
             </div>
-            <small className="muted">Demo manager PIN: 1234</small>
+            <small className="muted">Demo owner PIN: 1234</small>
           </div>
         </div>
       )}
-      {receipt && <Receipt sale={receipt} m={m} currency={currency} onClose={() => setReceipt(null)} />}
+      {receipt && <Receipt sale={receipt} shop={shop} m={m} currency={currency} onClose={() => setReceipt(null)} />}
     </div>
   );
 }
 
-function Receipt({ sale, m, currency, onClose }: { sale: Sale; m: (n: number) => string; currency: Currency; onClose: () => void }) {
+function Receipt({ sale, shop, m, currency, onClose }: { sale: Sale; shop: string; m: (n: number) => string; currency: Currency; onClose: () => void }) {
   const [width, setWidth] = useState<58 | 80>(80);
-  const text = thermalReceiptText(sale, { shop: SHOP, widthMm: width, currency });
+  const text = thermalReceiptText(sale, { shop, widthMm: width, currency });
   return (
     <div className="modal" onClick={onClose}>
       <div className="receipt-modal" role="dialog" aria-label="Receipt" onClick={(e) => e.stopPropagation()}>
@@ -688,7 +1022,7 @@ function Receipt({ sale, m, currency, onClose }: { sale: Sale; m: (n: number) =>
           <div className="receipt-actions">
             <button className="amber-btn" onClick={() => window.print()}>Print thermal</button>
             <a className="button-link" target="_blank" rel="noreferrer"
-              href={whatsappLink('', `Receipt from ${SHOP}\n${text}`)}>WhatsApp receipt</a>
+              href={whatsappLink('', `Receipt from ${shop}\n${text}`)}>WhatsApp receipt</a>
             <button className="ink-btn" onClick={onClose}>New sale</button>
           </div>
           <p className="muted small">Fixed-width ESC/POS-ready layout for {width}mm thermal printers.</p>
@@ -708,7 +1042,7 @@ function Inventory({ db, setDb, m, user, flash, record }: { db: DB; setDb: (f: (
   const visible = db.products.filter((p) => p.name.toLowerCase().includes(query.toLowerCase()) || p.barcode.includes(query) || p.category.toLowerCase().includes(query.toLowerCase()));
   const save = () => {
     if (!form.name || form.price <= 0) { flash('Name and selling price required'); return; }
-    const saved = form.id ? form : { ...form, id: uid(), barcode: form.barcode || '6156' + Math.floor(1e8 + Math.random() * 9e8) };
+    const saved = form.id ? form : { ...form, id: uid(), barcode: form.barcode || '0' + Math.floor(1e11 + Math.random() * 9e11) };
     setDb((d) => ({ ...d, products: form.id ? d.products.map((p) => (p.id === form.id ? saved : p)) : [...d.products, saved] }));
     record('product', form.id ? 'update' : 'create', saved.id, saved);
     setForm(blank); flash('Product saved');
@@ -760,21 +1094,26 @@ function Inventory({ db, setDb, m, user, flash, record }: { db: DB; setDb: (f: (
                 </div>
               );
             })}
-            {visible.length === 0 && <p className="muted pad">No products match “{query}”.</p>}
+            {visible.length === 0 && (db.products.length === 0 ? (
+              <div className="empty-inline">
+                <b>Your shelves are empty</b>
+                <p>Add your first product with the form — name, price, stock — and it appears on the till instantly.</p>
+              </div>
+            ) : <p className="muted pad">No products match “{query}”.</p>)}
           </div>
         </section>
         <form className="dash-card form-card" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div className="dash-card-head"><h2>{form.id ? 'Edit product' : 'Add product'}</h2>{form.id && <span className="pill amber-pill">Editing</span>}</div>
-          <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Indomie Chicken 70g" /></label>
+          <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Indomie Chicken Noodles 70g" /></label>
           <div className="form-2col">
             <label>Barcode<input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="Blank = auto" /></label>
             <label>Category<input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></label>
-            <label>Selling price<input type="number" value={form.price || ''} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} placeholder="Per piece or per kg" /></label>
-            <label>Cost price<input type="number" value={form.cost || ''} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })} /></label>
+            <label>Selling price<input type="number" step="0.01" min="0" value={form.price || ''} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} placeholder="Per piece or per kg" /></label>
+            <label>Cost price<input type="number" step="0.01" min="0" value={form.cost || ''} onChange={(e) => setForm({ ...form, cost: Number(e.target.value) })} /></label>
             <label>Stock (pieces)<input type="number" value={form.stock || ''} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} /></label>
             <label>Low-stock alert at<input type="number" value={form.reorderAt || ''} onChange={(e) => setForm({ ...form, reorderAt: Number(e.target.value) })} /></label>
             <label>Pieces per carton<input type="number" value={form.cartonSize || ''} onChange={(e) => setForm({ ...form, cartonSize: Number(e.target.value) })} /></label>
-            <label>Carton price<input type="number" value={form.cartonPrice || ''} onChange={(e) => setForm({ ...form, cartonPrice: Number(e.target.value) })} /></label>
+            <label>Carton price<input type="number" step="0.01" min="0" value={form.cartonPrice || ''} onChange={(e) => setForm({ ...form, cartonPrice: Number(e.target.value) })} /></label>
           </div>
           <label>Expiry date<input type="date" value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })} /></label>
           <label className="check"><input type="checkbox" checked={!!form.weighed}
@@ -791,8 +1130,8 @@ function Inventory({ db, setDb, m, user, flash, record }: { db: DB; setDb: (f: (
   );
 }
 
-function Credit({ db, setDb, m, flash, record }: { db: DB; setDb: (f: (d: DB) => DB) => void; m: (n: number) => string; flash: (t: string) => void; record: RecordFn }) {
-  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [limit, setLimit] = useState('20000');
+function Credit({ db, setDb, shop, m, flash, record }: { db: DB; setDb: (f: (d: DB) => DB) => void; shop: string; m: (n: number) => string; flash: (t: string) => void; record: RecordFn }) {
+  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [limit, setLimit] = useState('150');
   const [repay, setRepay] = useState<Record<string, string>>({});
   const owed = db.customers.reduce((a, c) => a + c.balance, 0);
   const withBalance = db.customers.filter((c) => c.balance > 0).length;
@@ -824,7 +1163,7 @@ function Credit({ db, setDb, m, flash, record }: { db: DB; setDb: (f: (d: DB) =>
                   <small>of {m(c.limit)} limit</small>
                 </span>
                 <span className="repay-box">
-                  <input inputMode="numeric" placeholder="Repayment" aria-label={`Repayment from ${c.name}`}
+                  <input inputMode="decimal" placeholder="Repayment" aria-label={`Repayment from ${c.name}`}
                     value={repay[c.id] ?? ''} onChange={(e) => setRepay({ ...repay, [c.id]: e.target.value })} />
                   <button className="ink-btn" onClick={() => {
                     const amt = parseFloat(repay[c.id] ?? '') || 0;
@@ -834,12 +1173,17 @@ function Credit({ db, setDb, m, flash, record }: { db: DB; setDb: (f: (d: DB) =>
                     setRepay({ ...repay, [c.id]: '' }); flash(`Repayment recorded for ${c.name}`);
                   }}>Save</button>
                   {c.balance > 0 && c.phone && <a className="button-link small" target="_blank" rel="noreferrer"
-                    href={whatsappLink(c.phone, `Hello ${c.name}, gentle reminder from ${SHOP}: your balance is ${m(c.balance)}. Thank you!`)}>WhatsApp reminder</a>}
+                    href={whatsappLink(c.phone, `Hello ${c.name}, gentle reminder from ${shop}: your balance is ${m(c.balance)}. Thank you!`)}>WhatsApp reminder</a>}
                 </span>
               </div>
             );
           })}
-          {db.customers.length === 0 && <p className="muted pad">No customers yet. Add your first regular.</p>}
+          {db.customers.length === 0 && (
+            <div className="empty-inline">
+              <b>No credit customers yet</b>
+              <p>Add a regular with a credit limit and Selos enforces it at the till automatically.</p>
+            </div>
+          )}
         </section>
         <form className="dash-card form-card" onSubmit={(e) => {
           e.preventDefault(); if (!name) return;
@@ -850,8 +1194,8 @@ function Credit({ db, setDb, m, flash, record }: { db: DB; setDb: (f: (d: DB) =>
         }}>
           <div className="dash-card-head"><h2>Add customer</h2></div>
           <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Mama Nkechi" /></label>
-          <label>Phone (WhatsApp)<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0803 000 0000" /></label>
-          <label>Credit limit<input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
+          <label>Phone (WhatsApp)<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 713 555 0100" /></label>
+          <label>Credit limit<input type="number" step="0.01" min="0" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
           <button className="amber-btn full">Add to credit book</button>
           <p className="muted">Limits are enforced automatically at checkout — nobody quietly passes their limit.</p>
         </form>
@@ -860,8 +1204,8 @@ function Credit({ db, setDb, m, flash, record }: { db: DB; setDb: (f: (d: DB) =>
   );
 }
 
-function Reports({ db, m, currency, summary, pending, onSync }: {
-  db: DB; m: (n: number) => string; currency: Currency;
+function Reports({ db, shop, m, currency, summary, pending, onSync }: {
+  db: DB; shop: string; m: (n: number) => string; currency: Currency;
   summary: ReturnType<typeof daySummary>; pending: number; onSync: () => void;
 }) {
   const [ownerPhone, setOwnerPhone] = useState('');
@@ -875,7 +1219,7 @@ function Reports({ db, m, currency, summary, pending, onSync }: {
   const owed = db.customers.reduce((a, c) => a + c.balance, 0);
   const margin = summary.revenue ? Math.round((summary.profit / summary.revenue) * 100) : 0;
   const message = ownerSummaryMessage(summary, {
-    shop: SHOP, currency, low: lowStock(db.products).length, expiring: expiringSoon(db.products).length, owed,
+    shop, currency, low: lowStock(db.products).length, expiring: expiringSoon(db.products).length, owed,
   });
   const maxTop = Math.max(...top.map(([, t]) => t.amount), 1);
   return (
@@ -893,7 +1237,7 @@ function Reports({ db, m, currency, summary, pending, onSync }: {
         <div className="stack">
           <section className="dash-card list-card">
             <div className="dash-card-head"><h2>Top sellers today</h2></div>
-            {top.length === 0 && <p className="muted pad">No sales yet today.</p>}
+            {top.length === 0 && <div className="empty-inline"><b>No sales yet today</b><p>Top sellers appear here as soon as the till starts ringing.</p></div>}
             {top.map(([name, t], i) => (
               <div key={name} className="top-row">
                 <span className="rank num">{i + 1}</span>
@@ -916,14 +1260,14 @@ function Reports({ db, m, currency, summary, pending, onSync }: {
                 <b className="num">{m(s.total)}</b>
               </div>
             ))}
-            {db.sales.length === 0 && <p className="muted pad">No sales recorded yet.</p>}
+            {db.sales.length === 0 && <div className="empty-inline"><b>No sales recorded yet</b><p>Open a shift, ring your first sale, and it lands here with cashier and payment method.</p></div>}
           </section>
         </div>
         <div className="stack">
           <section className="dash-card form-card">
             <div className="dash-card-head"><h2>Owner daily summary</h2></div>
             <pre className="summary-preview">{message}</pre>
-            <label>Owner WhatsApp number<input placeholder="0803 000 0000" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} /></label>
+            <label>Owner WhatsApp number<input placeholder="+1 713 555 0100" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} /></label>
             <div className="row form-actions">
               <a className="amber-btn link-btn" target="_blank" rel="noreferrer" href={whatsappLink(ownerPhone, message)}>Send on WhatsApp</a>
               <button onClick={() => { navigator.clipboard?.writeText(message); }}>Copy text</button>
@@ -944,7 +1288,7 @@ function Reports({ db, m, currency, summary, pending, onSync }: {
 }
 
 function ShiftScreen({ db, setDb, user, m, flash, record }: { db: DB; setDb: (f: (d: DB) => DB) => void; user: Staff; m: (n: number) => string; flash: (t: string) => void; record: RecordFn }) {
-  const [opening, setOpening] = useState('20000');
+  const [opening, setOpening] = useState('200');
   const [counted, setCounted] = useState('');
   const shift = db.shift;
   const expected = shift ? expectedCash(shift, db.sales) : 0;
@@ -960,7 +1304,7 @@ function ShiftScreen({ db, setDb, user, m, flash, record }: { db: DB; setDb: (f:
           {!shift && <>
             <div className="dash-card-head"><h2>Open shift</h2></div>
             <p className="muted lead">Count the float, open your shift, and start selling. The drawer reconciles against your name at close.</p>
-            <label>Opening cash float<input type="number" value={opening} onChange={(e) => setOpening(e.target.value)} /></label>
+            <label>Opening cash float<input type="number" step="0.01" min="0" value={opening} onChange={(e) => setOpening(e.target.value)} /></label>
             <button className="amber-btn full big-btn" onClick={() => {
               const s: Shift = { id: uid(), staff: user.name, openedAt: new Date().toISOString(), openingCash: Number(opening) || 0 };
               setDb((d) => ({ ...d, shift: s })); record('shift', 'create', s.id, s); flash('Shift opened');
@@ -973,7 +1317,7 @@ function ShiftScreen({ db, setDb, user, m, flash, record }: { db: DB; setDb: (f:
               <b className="num">{m(expected)}</b>
               <small>Float {m(shift.openingCash)} + cash sales this shift · {shiftSales.length} sale{shiftSales.length === 1 ? '' : 's'}</small>
             </div>
-            <label>Counted cash in drawer<input type="number" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Count the drawer, enter it" /></label>
+            <label>Counted cash in drawer<input type="number" step="0.01" min="0" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Count the drawer, enter it" /></label>
             {counted && (
               <div className={variance === 0 ? 'variance ok' : 'variance warn'} role="status">
                 {variance === 0 ? 'Drawer balances exactly.' : variance > 0 ? `Over by ${m(variance)}` : `Short by ${m(-variance)} — investigate before closing.`}
@@ -996,7 +1340,7 @@ function ShiftScreen({ db, setDb, user, m, flash, record }: { db: DB; setDb: (f:
           </section>
           <section className="dash-card list-card">
             <div className="dash-card-head"><h2>Past shifts</h2></div>
-            {db.shifts.length === 0 && <p className="muted pad">None closed yet this demo.</p>}
+            {db.shifts.length === 0 && <div className="empty-inline"><b>No closed shifts yet</b><p>Close your first shift and the drawer reconciliation history starts here.</p></div>}
             {[...db.shifts].reverse().map((s) => {
               const diff = (s.countedCash ?? 0) - expectedCash(s, db.sales);
               return (
