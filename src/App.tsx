@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   applySaleToStock, cartProfit, cartTotal, changeDue, daySummary, discountedTotal, expectedCash,
   expiringSoon, lineAmount, lineCost, lowStock, managerPinOk, money, needsManagerApproval,
@@ -10,6 +10,7 @@ import {
   authenticate, clearSession, createAccount, loadAccount, loadSession, saveAccount, saveSession,
   validateSignup, type Account, type SignupInput,
 } from './auth';
+import { CountUp, useClosing, useScrollReveals } from './motion';
 import { enqueue, flushQueue, loadQueue, queuedCount, SimulatedServerAdapter, type SyncEvent } from './sync';
 
 // Offline-first data layer: everything on-device, checkout never waits for
@@ -83,6 +84,7 @@ export default function App() {
   const [queue, setQueue] = useState<SyncEvent[]>(loadQueue);
   const [syncing, setSyncing] = useState(false);
   const adapter = useRef(new SimulatedServerAdapter());
+  useScrollReveals();
 
   const setDb = (f: (d: DB) => DB) => setDbState((d) => f(d));
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(db)); }, [db]);
@@ -177,6 +179,8 @@ export default function App() {
     <div className="shell">
       <aside className="rail">
         <nav className="rail-nav" aria-label="Main">
+          <span className="rail-pill" aria-hidden="true"
+            style={{ ['--rail-index' as string]: tabs.findIndex(([t]) => t === screen) } as CSSProperties} />
           {tabs.map(([s, label, icon]) => (
             <button key={s} title={label} aria-label={label}
               className={screen === s ? 'rail-item active' : 'rail-item'} onClick={() => setScreen(s)}
@@ -200,7 +204,7 @@ export default function App() {
           </div>
           <div className="top-tools">
             <span className={db.shift ? 'chip ok' : 'chip warn'}>{db.shift ? `Shift · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</span>
-            <button className={online ? 'chip sync on' : 'chip sync off'} onClick={syncNow} title="Sync queued records to server">
+            <button className={`${online ? 'chip sync on' : 'chip sync off'}${syncing ? ' syncing' : ''}`} onClick={syncNow} title="Sync queued records to server">
               {syncing ? 'Syncing…' : online ? `Online · ${pending} queued` : `Offline · ${pending} queued`}
             </button>
             <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
@@ -224,6 +228,7 @@ export default function App() {
         </header>
 
         <main>
+          <div key={screen} className="screen-enter">
           {screen === 'home' && <Dashboard db={db} user={user} staff={staff} m={m} summary={summary} alerts={alerts}
             pending={pending} online={online} onSync={syncNow} go={setScreen} dateLabel={dateLabel} />}
           {screen === 'pos' && <Pos db={db} setDb={setDb} user={user} staff={staff} shop={shop} m={m} currency={currency} country={country} flash={flash} record={record} goShift={() => setScreen('shift')} goInventory={() => setScreen('inventory')} />}
@@ -244,13 +249,14 @@ export default function App() {
                 <h2>Settings are locked for cashier accounts</h2>
                 <p className="muted">Sample data, account and store controls stay with the owner.</p>
               </section></div>)}
+          </div>
           <footer className="foot">
             <span>Selos · offline-first · desktop + mobile · Nigeria &amp; international</span>
             <button className="quiet" onClick={() => setScreen('settings')}>Store settings</button>
           </footer>
         </main>
       </div>
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && <div className="toast" role="status"><span className="toast-tick" aria-hidden="true">✓</span>{toast}</div>}
     </div>
   );
 }
@@ -276,6 +282,8 @@ function Dashboard({ db, user, staff, m, summary, alerts, pending, online, onSyn
   const mixTotal = Math.max(mix.reduce((a, x) => a + x.v, 0), 1);
   const mixColours: Record<string, string> = { cash: '#14161A', transfer: '#FFC21C', card: '#8B93A3', credit: '#E3E6EC' };
   const gaugeArc = 2 * Math.PI * 52 * 0.75; // 270° arc
+  const [gaugeOn, setGaugeOn] = useState(false);
+  useEffect(() => { const t = requestAnimationFrame(() => setGaugeOn(true)); return () => cancelAnimationFrame(t); }, []);
   return (
     <div className="dash">
       <div className="dash-greet">
@@ -309,16 +317,16 @@ function Dashboard({ db, user, staff, m, summary, alerts, pending, online, onSyn
       <div className="dash-grid">
         <section className="dash-card stats-card">
           <div className="dash-card-head"><h2>Sales statistics</h2><span className="muted">Today</span></div>
-          <div className="stats-big"><b className="num">{m(summary.revenue)}</b><span>Total sales</span></div>
+          <div className="stats-big"><b className="num"><CountUp value={summary.revenue} format={m} /></b><span>Total sales</span></div>
           <div className="stats-row">
-            <div><span>Profit</span><b className="num">{m(summary.profit)}</b></div>
-            <div><span>Sales</span><b className="num">{summary.count}</b></div>
-            <div><span>Avg basket</span><b className="num">{m(avgBasket)}</b></div>
+            <div><span>Profit</span><b className="num"><CountUp value={summary.profit} format={m} /></b></div>
+            <div><span>Sales</span><b className="num"><CountUp value={summary.count} format={(n) => String(Math.round(n))} /></b></div>
+            <div><span>Avg basket</span><b className="num"><CountUp value={avgBasket} format={m} /></b></div>
           </div>
           <div className="bars" aria-label="Sales by hour">
             {hourly.map((v, i) => (
               <div key={hours[i]} className="bar-col">
-                <div className={v ? 'bar filled' : 'bar'} style={{ height: `${Math.max(8, (v / maxHour) * 64)}px` }} title={`${hours[i]}:00 · ${m(v)}`} />
+                <div className={v ? 'bar filled' : 'bar'} style={{ height: `${Math.max(8, (v / maxHour) * 64)}px`, animationDelay: `${i * 45}ms` }} title={`${hours[i]}:00 · ${m(v)}`} />
                 <small>{hours[i]}</small>
               </div>
             ))}
@@ -347,9 +355,9 @@ function Dashboard({ db, user, staff, m, summary, alerts, pending, online, onSyn
             <svg viewBox="0 0 140 140">
               <circle cx="70" cy="70" r="52" className="gauge-track" />
               <circle cx="70" cy="70" r="52" className="gauge-value"
-                strokeDasharray={`${(margin / 100) * gaugeArc} ${2 * Math.PI * 52}`} />
+                strokeDasharray={`${gaugeOn ? (margin / 100) * gaugeArc : 0} ${2 * Math.PI * 52}`} />
             </svg>
-            <div className="gauge-centre"><b className="num">{margin}%</b><small>Margin</small></div>
+            <div className="gauge-centre"><b className="num"><CountUp value={margin} format={(n) => `${Math.round(n)}%`} /></b><small>Margin</small></div>
           </div>
         </section>
 
@@ -373,8 +381,8 @@ function Dashboard({ db, user, staff, m, summary, alerts, pending, online, onSyn
           <section className="dash-card mix-card">
             <div className="dash-card-head"><h2>Payment mix</h2></div>
             <div className="mix-pcts">
-              <div><b className="num">{summary.revenue ? Math.round((summary.byMethod.cash / mixTotal) * 100) : 0}%</b><span>Cash</span></div>
-              <div><b className="num">{summary.revenue ? Math.round(((mixTotal - summary.byMethod.cash) / mixTotal) * 100) : 0}%</b><span>Digital + credit</span></div>
+              <div><b className="num"><CountUp value={summary.revenue ? Math.round((summary.byMethod.cash / mixTotal) * 100) : 0} format={(n) => `${Math.round(n)}%`} /></b><span>Cash</span></div>
+              <div><b className="num"><CountUp value={summary.revenue ? Math.round(((mixTotal - summary.byMethod.cash) / mixTotal) * 100) : 0} format={(n) => `${Math.round(n)}%`} /></b><span>Digital + credit</span></div>
             </div>
             <div className="mix-bar">
               {mix.filter((x) => x.v > 0).map((x) => (
@@ -601,7 +609,8 @@ function Settings({ db, setDbState, account, user, flash, signOut, go }: {
   const [typed, setTyped] = useState('');
   const counts = sampleCounts(db);
   const hasSample = hasSampleData(db);
-  const close = () => { setConfirm(null); setTyped(''); };
+  const confirmClose = useClosing(() => { setConfirm(null); setTyped(''); });
+  const close = confirmClose.close;
   return (
     <div>
       <PageHead title="Settings" sub="Your store, your data. Sample data is yours to delete whenever you are ready for real trading.">
@@ -676,7 +685,7 @@ function Settings({ db, setDbState, account, user, flash, signOut, go }: {
         </div>
       </div>
       {confirm && (
-        <div className="modal" onClick={close}>
+        <div className={confirmClose.closing ? 'modal closing' : 'modal'} onClick={close}>
           <div className="dialog confirm-dialog" role="dialog" aria-label={confirm === 'delete' ? 'Delete sample data' : 'Restore demo data'}
             onClick={(e) => e.stopPropagation()}>
             <span className="locked-icon">{I.lock}</span>
@@ -735,6 +744,9 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [approval, setApproval] = useState<null | { action: () => void; label: string }>(null);
   const [managerPin, setManagerPin] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null);
+  const payClose = useClosing(() => setPayOpen(false));
+  const approvalClose = useClosing(() => setApproval(null));
 
   const subtotal = cartTotal(db.products, cart);
   const pct = Math.min(90, Math.max(0, parseFloat(discountPct) || 0));
@@ -871,14 +883,17 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
             const p = db.products.find((x) => x.id === l.productId)!;
             const step = l.unit === 'kg' ? 0.25 : 1;
             return (
-              <div key={l.productId + l.unit} className="line">
+              <div key={l.productId + l.unit} className={removing === l.productId + l.unit ? 'line removing' : 'line'}>
                 <span className="mini-tile" style={{ background: CAT_TINT[p.category] ?? '#EEF0F3', color: CAT_COLOURS[p.category] ?? '#374151' }}>{monogram(p.name)}</span>
                 <span className="line-name">{p.name}
                   <small className="num">{m(l.unit === 'kg' ? (p.pricePerKg ?? p.price) : l.unit === 'carton' ? p.cartonPrice : p.price)}{l.unit === 'kg' ? ' / kg' : l.unit === 'carton' ? ` / carton of ${p.cartonSize}` : ''}</small>
                 </span>
                 <span className="qty">
-                  <button aria-label="Decrease" onClick={() => setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty - step).toFixed(3) } : x).filter((x) => x.qty > 0))}>−</button>
-                  <b className="num">{l.qty}{l.unit === 'kg' ? 'kg' : ''}</b>
+                  <button aria-label="Decrease" onClick={() => {
+                    if (l.qty - step <= 0) { setRemoving(l.productId + l.unit); setTimeout(() => { setCart((c) => c.filter((x) => !(x.productId === l.productId && x.unit === l.unit))); setRemoving(null); }, 180); }
+                    else setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty - step).toFixed(3) } : x));
+                  }}>−</button>
+                  <b key={l.qty} className="num">{l.qty}{l.unit === 'kg' ? 'kg' : ''}</b>
                   <button aria-label="Increase" onClick={() => setCart(cart.map((x) => x === l ? { ...x, qty: +(x.qty + step).toFixed(3) } : x))}>+</button>
                 </span>
                 <b className="num line-amt">{m(lineAmount(p, l))}</b>
@@ -899,7 +914,7 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
           {discountAmt > 0 && <div><span>Discount {pct}%{needsManagerApproval(user.role, pct) ? ' · manager PIN needed' : ''}</span><span className="num">−{m(discountAmt)}</span></div>}
           <div><span>{tax.label} included</span><span className="num">{m(taxIncluded)}</span></div>
           {user.role === 'owner' && cart.length > 0 && <div className="profit-row"><span>Profit on this sale</span><span className="num">{m(cartProfit(db.products, cart) - discountAmt)}</span></div>}
-          <div className="grand"><span>Total</span><b className="num">{m(total)}</b></div>
+          <div className="grand"><span>Total</span><b className="num"><CountUp value={total} format={m} duration={260} /></b></div>
         </div>
         <button className="charge-btn" disabled={cart.length === 0} onClick={() => setPayOpen(true)}>
           Charge <span className="num">{m(total)}</span>
@@ -908,11 +923,11 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
       </section>
 
       {payOpen && (
-        <div className="modal" onClick={() => setPayOpen(false)}>
+        <div className={payClose.closing ? 'modal closing' : 'modal'} onClick={payClose.close}>
           <div className="pay-modal" role="dialog" aria-label="Payment" onClick={(e) => e.stopPropagation()}>
             <div className="pay-head">
               <h2>Payment</h2>
-              <button className="quiet" aria-label="Close payment" onClick={() => setPayOpen(false)}>✕</button>
+              <button className="quiet" aria-label="Close payment" onClick={payClose.close}>✕</button>
             </div>
             <div className="pay-cols">
               <div className="pay-details">
@@ -977,7 +992,7 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
         </div>
       )}
       {approval && (
-        <div className="modal">
+        <div className={approvalClose.closing ? 'modal closing' : 'modal'}>
           <div className="dialog" role="dialog" aria-label="Manager approval">
             <span className="locked-icon">{I.lock}</span>
             <h2>Manager approval</h2>
@@ -990,7 +1005,7 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
                 if (managerPinOk(staff, managerPin)) { const a = approval.action; setApproval(null); a(); }
                 else flash('Wrong manager PIN');
               }}>Approve</button>
-              <button onClick={() => setApproval(null)}>Cancel</button>
+              <button onClick={approvalClose.close}>Cancel</button>
             </div>
             <small className="muted">Demo owner PIN: 1234</small>
           </div>
@@ -1003,9 +1018,10 @@ function Pos({ db, setDb, user, staff, shop, m, currency, country, flash, record
 
 function Receipt({ sale, shop, m, currency, onClose }: { sale: Sale; shop: string; m: (n: number) => string; currency: Currency; onClose: () => void }) {
   const [width, setWidth] = useState<58 | 80>(80);
+  const receiptClose = useClosing(onClose);
   const text = thermalReceiptText(sale, { shop, widthMm: width, currency });
   return (
-    <div className="modal" onClick={onClose}>
+    <div className={receiptClose.closing ? 'modal closing' : 'modal'} onClick={receiptClose.close}>
       <div className="receipt-modal" role="dialog" aria-label="Receipt" onClick={(e) => e.stopPropagation()}>
         <div className="receipt-side">
           <span className="eyebrow">Sale complete</span>
@@ -1023,7 +1039,7 @@ function Receipt({ sale, shop, m, currency, onClose }: { sale: Sale; shop: strin
             <button className="amber-btn" onClick={() => window.print()}>Print thermal</button>
             <a className="button-link" target="_blank" rel="noreferrer"
               href={whatsappLink('', `Receipt from ${shop}\n${text}`)}>WhatsApp receipt</a>
-            <button className="ink-btn" onClick={onClose}>New sale</button>
+            <button className="ink-btn" onClick={receiptClose.close}>New sale</button>
           </div>
           <p className="muted small">Fixed-width ESC/POS-ready layout for {width}mm thermal printers.</p>
         </div>
