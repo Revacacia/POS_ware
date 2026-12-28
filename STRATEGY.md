@@ -132,3 +132,18 @@ V1 features shipped in prototype:
 4. Payment provider accounts per country (Paystack/Flutterwave NG, Stripe
    international) when card payments move beyond recording.
 5. Apple/Google developer accounts when mobile apps go to stores.
+
+## Update (2026-12-28): auth, US-scale demo, deletable samples
+- Sign-up (business/owner/email/password/country/currency) → onboarding
+  (demo data or empty store) → staff-PIN unlock; log-in returns to PIN.
+  Demo store still reachable without an account. **Local-only demo auth**
+  (`src/auth.ts`): account in device localStorage, demo-grade password hash,
+  no verification/reset. Production needs Sam's hosting for a real auth API
+  (same account list above) — UI screens are already built for it.
+- Demo data reseeded at US-store scale: USD is now the base currency,
+  assortment blends US staples with Nigerian favourites, day revenue
+  $757.55 across 14 sales. NGN/GBP switcher converts from USD.
+- Sample data is deletable from owner Settings (type DELETE to confirm;
+  only seeded records removed, owner-added records kept) with restore-demo
+  (type RESTORE) and designed empty states across dashboard/till/stock/
+  credit/reports/shift.
