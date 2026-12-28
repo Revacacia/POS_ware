@@ -42,7 +42,7 @@ node scripts/screenshot.mjs http://localhost:4173   # screenshots + console-erro
 - **Credit book:** customers, limits enforced at checkout, repayments.
 - **Reports:** revenue/profit today, payment mix, top sellers, owner daily summary
   (WhatsApp delivery is V1).
-- **International:** currency switcher NGN/USD/GBP, tax config NG/GB/US.
+- **International:** default currency USD with US tax config; switcher USD/NGN/GBP, tax config US/NG/GB. Seed prices stored in NGN and converted at the demo rate (NGN 1,550 = $1) so every currency reads truthfully.
 - **Offline-first:** everything on-device; online/offline indicator in sidebar;
   sync-ready record design (see STRATEGY.md).
 

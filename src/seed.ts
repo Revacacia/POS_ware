@@ -8,7 +8,8 @@ export const STAFF: Staff[] = [
   { id: 's3', name: 'Tunde — Cashier', role: 'cashier', pin: '2222' },
 ];
 
-// Seeded Nigerian supermarket. Prices in NGN (base currency).
+// Seeded Nigerian supermarket. Prices stored in NGN (base); default display is USD,
+// converted at the demo rate in lib.ts (NGN 1,550 = $1), e.g. Indomie 350 -> $0.23.
 export const SEED_PRODUCTS: Product[] = [
   { id: 'p1', name: 'Indomie Chicken 70g', barcode: '615600026001', category: 'Food', price: 350, cost: 270, stock: 412, reorderAt: 100, cartonSize: 40, cartonPrice: 13200, expiry: inDays(140), emoji: '🍜' },
   { id: 'p2', name: 'Golden Penny Spaghetti 500g', barcode: '615600026002', category: 'Food', price: 1100, cost: 880, stock: 86, reorderAt: 40, cartonSize: 20, cartonPrice: 20500, expiry: inDays(210), emoji: '🍝' },

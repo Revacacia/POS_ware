@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   applySaleToStock, cartProfit, cartTotal, changeDue, daySummary, discountedTotal, expectedCash,
   expiringSoon, lineAmount, lineCost, lowStock, managerPinOk, money, needsManagerApproval,
-  ownerSummaryMessage, paymentsCover, thermalReceiptText, whatsappLink, TAX,
+  ownerSummaryMessage, paymentsCover, thermalReceiptText, whatsappLink, TAX, DEFAULT_CURRENCY, DEFAULT_COUNTRY,
   type CartLine, type Currency, type Customer, type Payment, type Product, type Sale, type Shift, type Staff,
 } from './lib';
 import { SEED_CUSTOMERS, SEED_PRODUCTS, SEED_SALES, STAFF } from './seed';
@@ -61,8 +61,8 @@ export default function App() {
   const [db, setDbState] = useState<DB>(loadDB);
   const [user, setUser] = useState<Staff | null>(null);
   const [screen, setScreen] = useState<Screen>('home');
-  const [currency, setCurrency] = useState<Currency>('NGN');
-  const [country, setCountry] = useState<keyof typeof TAX>('NG');
+  const [currency, setCurrency] = useState<Currency>(DEFAULT_CURRENCY);
+  const [country, setCountry] = useState<keyof typeof TAX>(DEFAULT_COUNTRY);
   const [online, setOnline] = useState(navigator.onLine);
   const [toast, setToast] = useState('');
   const [queue, setQueue] = useState<SyncEvent[]>(loadQueue);
@@ -153,12 +153,12 @@ export default function App() {
               {syncing ? 'Syncing…' : online ? `Online · ${pending} queued` : `Offline · ${pending} queued`}
             </button>
             <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
-              <option value="NGN">₦ NGN</option><option value="USD">$ USD</option><option value="GBP">£ GBP</option>
+              <option value="USD">$ USD</option><option value="NGN">₦ NGN</option><option value="GBP">£ GBP</option>
             </select>
             <select aria-label="Country and tax" value={country} onChange={(e) => setCountry(e.target.value as keyof typeof TAX)}>
+              <option value="US">US · {TAX.US.label}</option>
               <option value="NG">Nigeria · {TAX.NG.label}</option>
               <option value="GB">UK · {TAX.GB.label}</option>
-              <option value="US">US · {TAX.US.label}</option>
             </select>
             <button className="icon-btn" aria-label="Stock alerts" title="Stock alerts" onClick={() => setScreen('inventory')}>
               {I.bell}{alerts > 0 && <em className="dot-badge">{alerts}</em>}
@@ -354,8 +354,8 @@ function Login({ onLogin }: { onLogin: (s: Staff) => void }) {
           </div>
           <div className="login-stats">
             <div><b>Offline-first</b><span>Sales never wait</span></div>
-            <div><b>NG · UK · US</b><span>Currency &amp; tax built in</span></div>
-            <div><b>Every naira</b><span>Shift reconciliation</span></div>
+            <div><b>US · NG · UK</b><span>Currency &amp; tax built in</span></div>
+            <div><b>Every dollar</b><span>Shift reconciliation</span></div>
           </div>
         </section>
         <section className="login-card">

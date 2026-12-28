@@ -36,7 +36,11 @@ export interface Customer { id: string; name: string; phone: string; balance: nu
 export interface Staff { id: string; name: string; role: Role; pin: string }
 export interface Shift { id: string; staff: string; openedAt: string; openingCash: number; closedAt?: string; countedCash?: number }
 
-// Demo FX from NGN base. Production: per-store base currency + live/entered rates.
+// Default display currency is USD (Sam, 2026-12-28). Seed/base amounts stay in NGN
+// and convert at the demo rate below, so switching to NGN/GBP stays truthful.
+// Production: per-store base currency + live/entered rates.
+export const DEFAULT_CURRENCY: Currency = 'USD';
+export const DEFAULT_COUNTRY = 'US';
 export const RATES: Record<Currency, number> = { NGN: 1, USD: 1 / 1550, GBP: 1 / 1980 };
 export const SYMBOLS: Record<Currency, string> = { NGN: '₦', USD: '$', GBP: '£' };
 // Per-country tax config (international from day one). NG VAT 7.5%, UK VAT 20%, US sales tax varies by state (demo 0, configurable).
@@ -46,9 +50,10 @@ export const TAX: Record<string, { label: string; rate: number }> = {
   US: { label: 'Sales tax (state)', rate: 0 },
 };
 
-export function money(amountNGN: number, currency: Currency): string {
+const LOCALES: Record<Currency, string> = { NGN: 'en-NG', USD: 'en-US', GBP: 'en-GB' };
+export function money(amountNGN: number, currency: Currency = DEFAULT_CURRENCY): string {
   const v = amountNGN * RATES[currency];
-  return SYMBOLS[currency] + v.toLocaleString('en-NG', { maximumFractionDigits: currency === 'NGN' ? 0 : 2, minimumFractionDigits: currency === 'NGN' ? 0 : 2 });
+  return SYMBOLS[currency] + v.toLocaleString(LOCALES[currency], { maximumFractionDigits: currency === 'NGN' ? 0 : 2, minimumFractionDigits: currency === 'NGN' ? 0 : 2 });
 }
 
 export function lineAmount(p: Product, line: CartLine): number {

@@ -1,7 +1,7 @@
 // Programmatic checkout-flow test against the real domain logic in src/lib.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applySaleToStock, cartProfit, cartTotal, changeDue, daySummary, expectedCash, paymentsCover } from '../src/lib.ts';
+import { applySaleToStock, cartProfit, cartTotal, changeDue, daySummary, expectedCash, paymentsCover, money, DEFAULT_CURRENCY, DEFAULT_COUNTRY } from '../src/lib.ts';
 import { SEED_PRODUCTS, SEED_SALES } from '../src/seed.ts';
 
 test('carton + piece pricing', () => {
@@ -79,4 +79,13 @@ test('thermal receipt fixed width 58/80mm', () => {
     assert.match(text, /TOTAL/);
     assert.match(text, /Discount/);
   }
+});
+
+test('default currency is USD with US tax config', () => {
+  assert.equal(DEFAULT_CURRENCY, 'USD');
+  assert.equal(DEFAULT_COUNTRY, 'US');
+  assert.equal(money(1550), '$1.00'); // default arg = USD at demo rate
+  assert.equal(money(350), '$0.23'); // Indomie seed price
+  assert.equal(money(1550, 'NGN'), '₦1,550'); // switcher still truthful
+  assert.match(money(1980, 'GBP'), /^£1\.00$/);
 });
