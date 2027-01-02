@@ -733,3 +733,75 @@ label:focus-within{color:var(--ink)}
   html{scroll-behavior:auto}
   .js-motion .reveal-init{opacity:1;transform:none}
 }
+
+/* ---------- Mobile nav fix (Sam, 2027-01-02): desktop V2 rail unchanged.
+   <=640px gets 4 labelled tabs, slim header, secondary functions under profile avatar. ---------- */
+.mobile-nav,.account-sheet-backdrop{display:none}
+@media (max-width:640px){
+  .shell{padding-bottom:calc(108px + env(safe-area-inset-bottom))}
+  .rail{display:none}
+  /* Slim header: store/screen + online status + bell only */
+  .topbar{flex-wrap:nowrap;padding:16px 18px 2px;gap:10px}
+  .brand{gap:10px;min-width:0}
+  .brand-mark{width:40px;height:40px;font-size:1.05rem}
+  .brand-stack{min-width:0}
+  .brand-stack small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.78rem}
+  .brand-name{font-size:1.25rem}
+  .top-tools{flex-wrap:nowrap;gap:8px}
+  .shift-chip,.top-select,.top-search{display:none}
+  .top-avatar{width:44px;height:44px;min-height:44px;border:0;padding:0;flex:none;font-size:.85rem}
+  .chip.sync{min-height:40px;padding:8px 12px;font-size:.78rem;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+  .chip.sync::before{content:'';width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
+  .chip.sync.off::before{background:var(--warn)}
+  .sync-queue{display:none}
+  .icon-btn{width:44px;height:44px;min-height:44px;flex:none}
+  .icon-btn .dot-badge{display:none} /* alert count lives on Stock tab only */
+  main{padding:18px 18px 26px}
+  .toast{bottom:calc(104px + env(safe-area-inset-bottom))}
+  /* Floating dark dock, 4 labelled thumb targets */
+  .mobile-nav{display:flex;position:fixed;left:14px;right:14px;
+    bottom:calc(12px + env(safe-area-inset-bottom));z-index:50;
+    background:#17191D;border-radius:28px;padding:8px;gap:4px;
+    box-shadow:0 18px 44px rgba(16,24,40,.35)}
+  .mobile-tab{position:relative;flex:1;min-height:60px;min-width:48px;border:0;border-radius:20px;
+    background:transparent;color:#C9CDD6;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:3px;padding:7px 2px;font-size:.72rem;font-weight:700}
+  .mobile-tab svg{width:23px;height:23px}
+  .mobile-tab:hover{background:#262A31;color:#fff;border:0;transform:none;box-shadow:none}
+  .mobile-tab.active{background:#fff;color:#14161A}
+  .mobile-tab.till-tab{background:var(--accent);color:var(--accent-ink)}
+  .mobile-tab.till-tab svg{width:26px;height:26px}
+  .mobile-tab.till-tab.active{box-shadow:inset 0 0 0 2px #14161A}
+  .mobile-badge{position:absolute;top:5px;right:calc(50% - 24px);background:var(--accent);
+    color:var(--accent-ink);font-style:normal;font-size:.64rem;font-weight:800;border-radius:99px;
+    min-width:19px;height:19px;display:grid;place-items:center;padding:0 4px}
+  /* Account sheet (profile avatar) */
+  .account-sheet-backdrop{display:block;position:fixed;inset:0;z-index:55;
+    background:rgba(20,22,26,.45);animation:backdrop-in var(--t-med) var(--ease-out)}
+  .account-sheet{position:absolute;left:10px;right:10px;
+    bottom:calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-radius:28px;
+    padding:20px;max-height:calc(100dvh - 40px);overflow:auto;
+    animation:modal-in var(--t-med) var(--ease-out);box-shadow:0 32px 80px rgba(16,24,40,.28)}
+  .account-sheet-head{display:flex;align-items:center;gap:13px;margin-bottom:18px}
+  .account-profile{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .account-profile b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .account-profile small{color:var(--muted);font-weight:550}
+  .account-close{width:48px;height:48px;min-height:48px;border-radius:50%;font-size:1.4rem;
+    padding:0;background:#fff;flex:none}
+  .account-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .account-item{min-height:64px;border:0;border-radius:18px;background:#fff;display:flex;
+    align-items:center;gap:12px;padding:14px 16px;font-weight:700;text-align:left}
+  .account-item svg{flex:none}
+  .account-item.active{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
+  .account-controls{background:#fff;border-radius:18px;padding:16px;margin-top:10px}
+  .account-sync{width:100%;min-height:52px;border-radius:14px;font-weight:700;display:flex;
+    align-items:center;justify-content:center;gap:9px;background:#F2F3F6;border-color:transparent}
+  .account-sync i{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+  .account-sync.off i{background:var(--warn)}
+  .account-controls label{margin:14px 0 0}
+  .account-controls select{min-height:52px}
+  .account-lock{width:100%;min-height:56px;margin-top:10px;border:0;border-radius:18px;
+    background:#17191D;color:#fff;font-weight:750;display:flex;align-items:center;
+    justify-content:center;gap:10px}
+  .account-lock:hover{background:#262A31;border:0}
+}

@@ -77,6 +77,7 @@ export default function App() {
   });
   const [user, setUser] = useState<Staff | null>(null);
   const [screen, setScreen] = useState<Screen>('home');
+  const [accountOpen, setAccountOpen] = useState(false);
   const [currency, setCurrency] = useState<Currency>(() => loadAccount()?.currency ?? DEFAULT_CURRENCY);
   const [country, setCountry] = useState<keyof typeof TAX>(() => loadAccount()?.country ?? DEFAULT_COUNTRY);
   const [online, setOnline] = useState(navigator.onLine);
@@ -97,8 +98,9 @@ export default function App() {
     const q = new URLSearchParams(location.search);
     const demo = q.get('demo');
     if (demo) setUser(STAFF.find((s) => s.role === demo) ?? STAFF[0]);
-    const scr = q.get('screen') as Screen | null;
-    if (scr) setScreen(scr);
+    const scr = q.get('screen');
+    if (scr === 'account') setAccountOpen(true);
+    else if (scr) setScreen(scr as Screen);
     // ?proof=1 — design-proof state: shift open so the till reads live.
     if (q.get('proof')) setDbState((d) => d.shift ? d : {
       ...d, shift: { id: 'proof-shift', staff: 'Sam (Owner)', openedAt: new Date().toISOString(), openingCash: 200 },
@@ -203,14 +205,14 @@ export default function App() {
             <span className="brand-stack"><small>{shop} · {titles[screen]}</small><span className="brand-name">selos</span></span>
           </div>
           <div className="top-tools">
-            <span className={db.shift ? 'chip ok' : 'chip warn'}>{db.shift ? `Shift · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</span>
+            <span className={db.shift ? 'chip ok shift-chip' : 'chip warn shift-chip'}>{db.shift ? `Shift · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</span>
             <button className={`${online ? 'chip sync on' : 'chip sync off'}${syncing ? ' syncing' : ''}`} onClick={syncNow} title="Sync queued records to server">
-              {syncing ? 'Syncing…' : online ? `Online · ${pending} queued` : `Offline · ${pending} queued`}
+              {syncing ? 'Syncing…' : <><span>{online ? 'Online' : 'Offline'}</span><span className="sync-queue"> · {pending} queued</span></>}
             </button>
-            <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+            <select className="top-select" aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
               <option value="USD">$ USD</option><option value="NGN">₦ NGN</option><option value="GBP">£ GBP</option>
             </select>
-            <select aria-label="Country and tax" value={country} onChange={(e) => setCountry(e.target.value as keyof typeof TAX)}>
+            <select className="top-select" aria-label="Country and tax" value={country} onChange={(e) => setCountry(e.target.value as keyof typeof TAX)}>
               <option value="US">US · {TAX.US.label}</option>
               <option value="NG">Nigeria · {TAX.NG.label}</option>
               <option value="GB">UK · {TAX.GB.label}</option>
@@ -223,7 +225,7 @@ export default function App() {
               <input placeholder="Search products…" aria-label="Search products"
                 onKeyDown={(e) => { if (e.key === 'Enter') setScreen('pos'); }} />
             </label>
-            <span className="avatar" title={user.name}>{monogram(user.name)}</span>
+            <button className="avatar top-avatar" title={`${user.name} — account, settings, lock`} aria-label="Account and settings" aria-haspopup="dialog" onClick={() => setAccountOpen(true)}>{monogram(user.name)}</button>
           </div>
         </header>
 
@@ -256,6 +258,59 @@ export default function App() {
           </footer>
         </main>
       </div>
+      <nav className="mobile-nav" aria-label="Mobile">
+        <button className={screen === 'home' ? 'mobile-tab active' : 'mobile-tab'} aria-current={screen === 'home' ? 'page' : undefined}
+          onClick={() => { setAccountOpen(false); setScreen('home'); }}>{I.home}<span>Home</span></button>
+        <button className={screen === 'pos' ? 'mobile-tab till-tab active' : 'mobile-tab till-tab'} aria-current={screen === 'pos' ? 'page' : undefined}
+          onClick={() => { setAccountOpen(false); setScreen('pos'); }}>{I.till}<span>Till</span></button>
+        <button className={screen === 'inventory' ? 'mobile-tab active' : 'mobile-tab'} aria-current={screen === 'inventory' ? 'page' : undefined}
+          onClick={() => { setAccountOpen(false); setScreen('inventory'); }}>{I.box}<span>Stock</span>
+          {alerts > 0 && <em className="mobile-badge">{alerts}</em>}</button>
+        <button className={screen === 'reports' ? 'mobile-tab active' : 'mobile-tab'} aria-current={screen === 'reports' ? 'page' : undefined}
+          onClick={() => { setAccountOpen(false); setScreen('reports'); }}>{I.chart}<span>Reports</span></button>
+      </nav>
+
+      {accountOpen && (
+        <div className="account-sheet-backdrop" onClick={() => setAccountOpen(false)}>
+          <section className="account-sheet" role="dialog" aria-modal="true" aria-label="Account and settings" onClick={(e) => e.stopPropagation()}>
+            <div className="account-sheet-head">
+              <span className="avatar dark">{monogram(user.name)}</span>
+              <span className="account-profile"><b>{user.name}</b><small>{shop} · {db.shift ? `Shift open · ${db.shift.staff.split(' ')[0]}` : 'No shift open'}</small></span>
+              <button className="account-close" aria-label="Close account" onClick={() => setAccountOpen(false)}>×</button>
+            </div>
+            <div className="account-grid">
+              {([['credit', 'Credit book', I.book],
+                 ['shift', 'Shift & drawer', I.clock], ['settings', 'Settings', I.gear]] as [Screen, string, ReactNode][]).map(([s, label, icon]) => (
+                <button key={s} className={screen === s ? 'account-item active' : 'account-item'}
+                  onClick={() => { setScreen(s); setAccountOpen(false); }}>{icon}<span>{label}</span></button>
+              ))}
+              <button className="account-item" onClick={() => { setScreen('inventory'); setAccountOpen(false); }}>
+                {I.bell}<span>Stock alerts{alerts > 0 ? ` (${alerts})` : ''}</span></button>
+              <button className="account-item" onClick={() => { setAccountOpen(false); flash('Help: Home, Till, Stock and Reports live in the bottom bar. Credit, Shift and Settings live here under your profile.'); }}>
+                {I.help}<span>Help</span></button>
+            </div>
+            <div className="account-controls">
+              <button className={online ? 'account-sync on' : 'account-sync off'} onClick={syncNow}>
+                <i aria-hidden="true" />{syncing ? 'Syncing…' : online ? `Online · ${pending} queued — sync now` : `Offline · ${pending} queued`}
+              </button>
+              <label>Currency
+                <select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+                  <option value="USD">$ USD</option><option value="NGN">₦ NGN</option><option value="GBP">£ GBP</option>
+                </select>
+              </label>
+              <label>Country &amp; tax
+                <select aria-label="Country and tax" value={country} onChange={(e) => setCountry(e.target.value as keyof typeof TAX)}>
+                  <option value="US">US · {TAX.US.label}</option>
+                  <option value="NG">Nigeria · {TAX.NG.label}</option>
+                  <option value="GB">UK · {TAX.GB.label}</option>
+                </select>
+              </label>
+            </div>
+            <button className="account-lock" onClick={() => { setAccountOpen(false); setUser(null); setAuthView('pin'); }}>
+              {I.lock}<span>Lock till</span></button>
+          </section>
+        </div>
+      )}
       {toast && <div className="toast" role="status"><span className="toast-tick" aria-hidden="true">✓</span>{toast}</div>}
     </div>
   );
